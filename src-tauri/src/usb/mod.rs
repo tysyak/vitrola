@@ -5,5 +5,6 @@
 //! `udev` y todavía es un stub (module 1's parte privilegiada).
 
 pub mod detect;
+pub mod udev;
 
 pub use detect::{list_usb_devices, UsbDeviceInfo};

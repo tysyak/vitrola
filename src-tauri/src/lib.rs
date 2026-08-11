@@ -5,6 +5,7 @@ pub mod error;
 pub mod importer;
 pub mod path_router;
 pub mod state;
+pub mod sync;
 pub mod tagging;
 #[cfg(test)]
 pub mod test_support;
