@@ -65,6 +65,12 @@
       "not_implemented": "La sincronización todavía no está implementada"
     }
   },
+  "player": {
+    "play": "Reproducir",
+    "pause": "Pausar",
+    "stop": "Detener",
+    "nothing_playing": "Nada reproduciéndose"
+  },
   "errors": {
     "unknown": "Ocurrió un error inesperado"
   },

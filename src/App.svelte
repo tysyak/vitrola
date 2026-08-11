@@ -1,40 +1,54 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n'
+  import PlayerBar from './lib/components/PlayerBar.svelte'
   import { currentView } from './lib/stores/view'
   import Devices from './views/Devices.svelte'
   import Library from './views/Library.svelte'
   import Settings from './views/Settings.svelte'
 </script>
 
-<div class="shell">
-  <nav>
-    <h1>{$_('app.title')}</h1>
-    <button class:active={$currentView === 'library'} on:click={() => currentView.set('library')}>
-      {$_('menu.library')}
-    </button>
-    <button class:active={$currentView === 'devices'} on:click={() => currentView.set('devices')}>
-      {$_('menu.devices')}
-    </button>
-    <button class:active={$currentView === 'settings'} on:click={() => currentView.set('settings')}>
-      {$_('menu.settings')}
-    </button>
-  </nav>
+<div class="app-root">
+  <div class="shell">
+    <nav>
+      <h1>{$_('app.title')}</h1>
+      <button class:active={$currentView === 'library'} on:click={() => currentView.set('library')}>
+        {$_('menu.library')}
+      </button>
+      <button class:active={$currentView === 'devices'} on:click={() => currentView.set('devices')}>
+        {$_('menu.devices')}
+      </button>
+      <button class:active={$currentView === 'settings'} on:click={() => currentView.set('settings')}>
+        {$_('menu.settings')}
+      </button>
+    </nav>
 
-  <main>
-    {#if $currentView === 'library'}
-      <Library />
-    {:else if $currentView === 'devices'}
-      <Devices />
-    {:else}
-      <Settings />
-    {/if}
-  </main>
+    <main>
+      {#if $currentView === 'library'}
+        <Library />
+      {:else if $currentView === 'devices'}
+        <Devices />
+      {:else}
+        <Settings />
+      {/if}
+    </main>
+  </div>
+
+  <PlayerBar />
 </div>
 
 <style>
+  .app-root {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-height: 100svh;
+  }
+
   .shell {
     display: flex;
     width: 100%;
+    flex-grow: 1;
+    min-height: 0;
   }
 
   nav {
@@ -71,5 +85,6 @@
   main {
     flex-grow: 1;
     min-width: 0;
+    overflow-y: auto;
   }
 </style>

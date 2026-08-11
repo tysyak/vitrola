@@ -5,7 +5,9 @@
   import { listen, type UnlistenFn } from '@tauri-apps/api/event'
   import { getTracks, importLibrary } from '../lib/api/importer'
   import { tracks } from '../lib/stores/library'
+  import { currentTrack, playTrack } from '../lib/stores/player'
   import { errorKeyFrom } from '../lib/errorMap'
+  import type { Track } from '../lib/types'
 
   interface ScanProgress {
     scanned: number
@@ -57,6 +59,10 @@
     return `${m}:${s.toString().padStart(2, '0')}`
   }
 
+  function handlePlay(track: Track) {
+    playTrack(track)
+  }
+
   onMount(refresh)
   onDestroy(() => unlisten?.())
 </script>
@@ -96,6 +102,7 @@
       <table>
         <thead>
           <tr>
+            <th></th>
             <th>{$_('library.column_title')}</th>
             <th>{$_('library.column_format')}</th>
             <th>{$_('library.column_duration')}</th>
@@ -103,7 +110,12 @@
         </thead>
         <tbody>
           {#each $tracks as track (track.id)}
-            <tr>
+            <tr class:playing={$currentTrack?.id === track.id}>
+              <td>
+                <button class="play-button" on:click={() => handlePlay(track)}>
+                  {$_('player.play')}
+                </button>
+              </td>
               <td>{track.title}</td>
               <td>{track.format.toUpperCase()}</td>
               <td>{formatDuration(track.duration_seconds)}</td>
@@ -151,6 +163,13 @@
     text-align: left;
     padding: 0.4rem 0.6rem;
     border-bottom: 1px solid var(--border);
+  }
+  tr.playing {
+    background: var(--accent-bg);
+  }
+  .play-button {
+    font-size: 0.8em;
+    padding: 0.2rem 0.5rem;
   }
   .empty {
     color: var(--text);

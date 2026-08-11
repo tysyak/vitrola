@@ -29,3 +29,11 @@ pub fn stop_playback(state: State<AppState>) {
 pub fn get_playback_state(state: State<AppState>) -> PlaybackState {
     state.audio.state()
 }
+
+/// Barras del visualizador de espectro (module 5), pensadas para que el
+/// frontend las sondee a ~30-60 fps con `requestAnimationFrame` mientras
+/// dura la reproducción. Vacío si no hay nada sonando.
+#[tauri::command]
+pub fn get_audio_spectrum(state: State<AppState>) -> Vec<f32> {
+    state.audio.spectrum()
+}

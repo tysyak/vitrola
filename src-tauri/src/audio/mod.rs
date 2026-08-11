@@ -5,6 +5,8 @@
 pub mod decoder;
 pub mod output;
 pub mod player;
+pub mod spectrum;
 
 pub use decoder::{decode_file, AudioSpec, DecodedAudio};
 pub use player::{AudioPlayer, PlaybackState};
+pub use spectrum::BAR_COUNT;
