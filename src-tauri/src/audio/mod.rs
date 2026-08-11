@@ -1,0 +1,10 @@
+//! Motor de Audio / Hi-Fi Core (module 5): decodificación en memoria con
+//! `symphonia` (FLAC, WAV, ALAC, MP3, OGG...) y salida RAW bit-perfect con
+//! `cpal`, orquestadas desde un hilo dedicado controlado por `mpsc`.
+
+pub mod decoder;
+pub mod output;
+pub mod player;
+
+pub use decoder::{decode_file, AudioSpec, DecodedAudio};
+pub use player::{AudioPlayer, PlaybackState};
