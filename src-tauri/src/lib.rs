@@ -7,6 +7,7 @@ pub mod state;
 pub mod tagging;
 #[cfg(test)]
 pub mod test_support;
+pub mod transcode;
 pub mod usb;
 
 use tauri::Manager;
