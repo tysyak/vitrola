@@ -157,13 +157,18 @@ pub fn scan_library(root: &Path) -> Result<Vec<ScannedTrack>, ImporterError> {
     Ok(tracks)
 }
 
-/// Inserta el resultado de [`scan_library`] en una única transacción SQLite
-/// (batch insert) para que importar una biblioteca grande sea rápido.
-pub fn import_library(conn: &mut Connection, root: &Path) -> Result<ImportSummary, ImporterError> {
-    let scanned = scan_library(root)?;
-
+/// Inserta pistas ya escaneadas (ver [`scan_library`]) en una única
+/// transacción SQLite (batch insert) para que importar una biblioteca
+/// grande sea rápido. Separado de `scan_library` a propósito: el escaneo
+/// (I/O + hashing de potencialmente miles de archivos) es lo que debe
+/// correr en un hilo aparte del de IPC de Tauri; esta parte, ya con todo
+/// en memoria, es rápida y puede quedarse en el comando.
+pub fn insert_scanned_tracks(
+    conn: &mut Connection,
+    scanned: &[ScannedTrack],
+) -> Result<ImportSummary, ImporterError> {
     let tx = conn.transaction().map_err(DbError::from)?;
-    for track in &scanned {
+    for track in scanned {
         let artist_ids: Vec<i64> = track
             .artist_names
             .iter()
@@ -209,6 +214,15 @@ pub fn import_library(conn: &mut Connection, root: &Path) -> Result<ImportSummar
     Ok(ImportSummary {
         tracks_scanned: scanned.len(),
     })
+}
+
+/// Conveniencia que encadena [`scan_library`] + [`insert_scanned_tracks`]
+/// para usos síncronos (tests, scripts). El comando Tauri de importación
+/// llama a cada mitad por separado para poder correr el escaneo en un
+/// hilo aparte sin retener el lock de la conexión mientras tanto.
+pub fn import_library(conn: &mut Connection, root: &Path) -> Result<ImportSummary, ImporterError> {
+    let scanned = scan_library(root)?;
+    insert_scanned_tracks(conn, &scanned)
 }
 
 #[cfg(test)]

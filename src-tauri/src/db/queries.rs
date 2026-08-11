@@ -247,6 +247,15 @@ pub fn upsert_device(conn: &Connection, device: &Device) -> Result<i64, DbError>
     Ok(id)
 }
 
+pub fn list_devices(conn: &Connection) -> Result<Vec<Device>, DbError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, hw_id, alias, sync_mode, target_dir, transcode_enabled, target_format, target_bitrate
+         FROM devices ORDER BY alias",
+    )?;
+    let rows = stmt.query_map([], row_to_device)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+}
+
 pub fn get_device_by_hw_id(conn: &Connection, hw_id: &str) -> Result<Option<Device>, DbError> {
     conn.query_row(
         "SELECT id, hw_id, alias, sync_mode, target_dir, transcode_enabled, target_format, target_bitrate

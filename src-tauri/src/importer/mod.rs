@@ -7,4 +7,4 @@ pub mod cover;
 pub mod hasher;
 pub mod scanner;
 
-pub use scanner::{import_library, scan_library, ImportSummary, ScannedTrack};
+pub use scanner::{import_library, insert_scanned_tracks, scan_library, ImportSummary, ScannedTrack};

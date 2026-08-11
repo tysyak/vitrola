@@ -1,9 +1,10 @@
 use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
 
 use crate::db::queries;
 use crate::error::SyncError;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SyncAction {
     /// El hash sincronizado coincide con el hash actual del archivo host.
     UpToDate,
@@ -12,7 +13,7 @@ pub enum SyncAction {
     NeedsSync,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncPlanEntry {
     pub track_id: i64,
     pub action: SyncAction,

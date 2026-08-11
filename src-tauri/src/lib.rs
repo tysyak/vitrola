@@ -14,6 +14,7 @@ pub mod usb;
 
 use tauri::Manager;
 
+use path_router::AppConfig;
 use state::AppState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -33,7 +34,11 @@ pub fn run() {
       let data_dir = app.path().app_data_dir()?;
       std::fs::create_dir_all(&data_dir)?;
       let conn = db::open(data_dir.join("furina.db"))?;
-      app.manage(AppState::new(conn));
+
+      let config_path = app.path().app_config_dir()?.join("config.toml");
+      let config = AppConfig::load_or_create(&config_path)?;
+
+      app.manage(AppState::new(conn, config)?);
 
       Ok(())
     })
@@ -42,6 +47,27 @@ pub fn run() {
       commands::settings_commands::set_locale,
       commands::settings_commands::get_theme,
       commands::settings_commands::set_theme,
+      commands::importer_commands::import_library,
+      commands::importer_commands::get_tracks,
+      commands::importer_commands::get_albums,
+      commands::importer_commands::get_artists,
+      commands::path_router_commands::get_path_config,
+      commands::path_router_commands::set_path_config,
+      commands::path_router_commands::preview_path_template,
+      commands::usb_commands::list_usb_devices,
+      commands::usb_commands::generate_udev_rule,
+      commands::sync_commands::list_sync_targets,
+      commands::sync_commands::preview_sync_plan,
+      commands::sync_commands::sync_device,
+      commands::transcode_commands::transcode_track,
+      commands::audio_commands::play_track,
+      commands::audio_commands::pause_playback,
+      commands::audio_commands::resume_playback,
+      commands::audio_commands::stop_playback,
+      commands::audio_commands::get_playback_state,
+      commands::tagging_commands::write_tags,
+      commands::tagging_commands::fetch_musicbrainz_metadata,
+      commands::tagging_commands::fetch_cover_art,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
