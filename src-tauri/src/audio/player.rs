@@ -14,6 +14,13 @@ use super::spectrum::SpectrumAnalyzer;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlaybackState {
     Stopped,
+    /// Decodificando el archivo completo a memoria (module 5) antes de
+    /// poder arrancar el stream de salida. Para una pista larga esto
+    /// puede tardar unos segundos nada despreciables — sin este estado
+    /// intermedio, la UI no tiene forma de distinguir "está cargando" de
+    /// "no hizo nada", lo que invita a reclickear play y cancelar/reiniciar
+    /// la decodificación en curso una y otra vez sin que llegue a sonar.
+    Loading,
     Playing,
     Paused,
 }
@@ -169,6 +176,13 @@ fn run(
                 paused.store(false, Ordering::Relaxed);
                 finished.store(false, Ordering::Relaxed);
                 clear_spectrum(&spectrum); // no dejar barras de la pista anterior
+                // `start_stream` decodifica el archivo completo a memoria
+                // antes de devolver el control; en una pista larga eso
+                // puede tardar varios segundos. Se marca Loading ANTES de
+                // esa llamada bloqueante para que quien esté sondeando
+                // get_playback_state() lo vea de inmediato, no solo al
+                // terminar.
+                set_state(&state, PlaybackState::Loading);
                 match start_stream(&path, Arc::clone(&paused), Arc::clone(&finished), Arc::clone(&spectrum)) {
                     Ok(stream) => {
                         current_stream = Some(stream);

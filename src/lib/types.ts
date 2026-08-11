@@ -71,7 +71,7 @@ export interface AppConfig {
   delimiters: DelimitersConfig
 }
 
-export type PlaybackState = 'Stopped' | 'Playing' | 'Paused'
+export type PlaybackState = 'Stopped' | 'Loading' | 'Playing' | 'Paused'
 
 export interface MusicBrainzRecording {
   id: string

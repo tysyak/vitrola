@@ -54,9 +54,15 @@ function startPolling() {
 
 export async function playTrack(track: Track) {
   currentTrack.set(track)
-  playbackState.set('Playing')
-  await apiPlayTrack(track.file_path)
+  // El backend decodifica el archivo COMPLETO a memoria antes de poder
+  // sonar (module 5); en una pista larga eso puede tardar varios
+  // segundos. Sin este estado intermedio no hay ninguna señal visual
+  // durante esa espera, lo que invita a reclickear "Reproducir" — y cada
+  // click nuevo cancela la decodificación en curso y la reinicia desde
+  // cero, así que nunca llega a sonar.
+  playbackState.set('Loading')
   startPolling()
+  await apiPlayTrack(track.file_path)
 }
 
 export async function togglePause() {

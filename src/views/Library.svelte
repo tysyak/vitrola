@@ -5,7 +5,7 @@
   import { listen, type UnlistenFn } from '@tauri-apps/api/event'
   import { getTracks, importLibrary } from '../lib/api/importer'
   import { tracks } from '../lib/stores/library'
-  import { currentTrack, playTrack } from '../lib/stores/player'
+  import { currentTrack, playbackState, playTrack } from '../lib/stores/player'
   import { errorKeyFrom } from '../lib/errorMap'
   import type { Track } from '../lib/types'
 
@@ -60,10 +60,22 @@
   }
 
   function handlePlay(track: Track) {
+    // Decodificar una pista larga puede tardar varios segundos (module 5:
+    // se decodifica a memoria completa antes de sonar). Sin bloquear el
+    // botón mientras tanto, un segundo click sobre CUALQUIER fila cancela
+    // esa decodificación en curso y la reinicia desde cero — así nunca
+    // llega a sonar si el usuario reclickea creyendo que no pasó nada.
+    if ($playbackState === 'Loading') return
     playTrack(track)
   }
 
-  onMount(refresh)
+  onMount(() => {
+    // El puente IPC de Tauri (`window.__TAURI_INTERNALS__`) puede no estar
+    // listo todavía en el primer paint (carrera de arranque); se ignora en
+    // vez de dejar un rechazo de promesa sin capturar — la lista se vuelve
+    // a pedir de todos modos al terminar una importación.
+    refresh().catch(() => {})
+  })
   onDestroy(() => unlisten?.())
 </script>
 
@@ -112,8 +124,14 @@
           {#each $tracks as track (track.id)}
             <tr class:playing={$currentTrack?.id === track.id}>
               <td>
-                <button class="play-button" on:click={() => handlePlay(track)}>
-                  {$_('player.play')}
+                <button
+                  class="play-button"
+                  disabled={$playbackState === 'Loading'}
+                  on:click={() => handlePlay(track)}
+                >
+                  {$currentTrack?.id === track.id && $playbackState === 'Loading'
+                    ? $_('player.loading')
+                    : $_('player.play')}
                 </button>
               </td>
               <td>{track.title}</td>

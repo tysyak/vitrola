@@ -7,7 +7,9 @@
   let ctx: CanvasRenderingContext2D | null = null
 
   onMount(() => {
-    ctx = canvas.getContext('2d')
+    // El <canvas> ahora se renderiza siempre (ver template), así que esto
+    // no debería poder ser null; el guard es solo defensa en profundidad.
+    ctx = canvas?.getContext('2d') ?? null
   })
 
   function draw(bars: number[]) {
@@ -36,19 +38,31 @@
 </script>
 
 <footer class:idle={!$currentTrack}>
-  {#if $currentTrack}
-    <div class="info">
+  <div class="info">
+    {#if $currentTrack}
       <strong title={$currentTrack.title}>{$currentTrack.title}</strong>
-    </div>
-    <canvas bind:this={canvas} width="240" height="40"></canvas>
+    {:else}
+      <span class="idle-text">{$_('player.nothing_playing')}</span>
+    {/if}
+  </div>
+
+  <!-- Siempre montado (nunca dentro de un {#if}): si viviera solo dentro
+       del bloque "hay pista sonando", en el primer render (sin pista
+       todavía) el elemento no existiría y bind:this dejaría `canvas` en
+       undefined, haciendo que onMount reviente al llamar getContext(). -->
+  <canvas bind:this={canvas} width="240" height="40"></canvas>
+
+  {#if $currentTrack}
     <div class="controls">
-      <button on:click={togglePause}>
-        {$playbackState === 'Playing' ? $_('player.pause') : $_('player.play')}
-      </button>
+      {#if $playbackState === 'Loading'}
+        <span class="loading-text">{$_('player.loading')}</span>
+      {:else}
+        <button on:click={togglePause}>
+          {$playbackState === 'Playing' ? $_('player.pause') : $_('player.play')}
+        </button>
+      {/if}
       <button on:click={stopTrack}>{$_('player.stop')}</button>
     </div>
-  {:else}
-    <span class="idle-text">{$_('player.nothing_playing')}</span>
   {/if}
 </footer>
 
@@ -87,5 +101,10 @@
   .idle-text {
     opacity: 0.7;
     font-size: 0.9em;
+  }
+  .loading-text {
+    font-size: 0.85em;
+    opacity: 0.75;
+    padding: 0.3rem 0.5rem;
   }
 </style>
