@@ -11,12 +11,22 @@
     "import_button": "Importar biblioteca",
     "scanning": "Escaneando biblioteca...",
     "empty": "No hay pistas en la biblioteca",
-    "tracks_imported": "{count} pistas importadas"
+    "tracks_imported": "{count} pistas importadas",
+    "column_title": "Título",
+    "column_format": "Formato",
+    "column_duration": "Duración"
   },
   "devices": {
     "no_devices": "No se detectaron dispositivos",
     "connect_prompt": "Conecta un dispositivo Android por USB",
-    "sync_button": "Sincronizar"
+    "sync_button": "Sincronizar",
+    "usb_section": "Dispositivos USB detectados",
+    "registered_section": "Dispositivos registrados",
+    "preview_plan_button": "Ver plan de sincronización",
+    "up_to_date": "Al día",
+    "needs_sync": "Pendiente",
+    "vendor": "Vendor",
+    "product": "Product"
   },
   "settings": {
     "locale": {
@@ -28,15 +38,19 @@
       "light": "Claro"
     },
     "paths": {
+      "section": "Rutas",
       "download_base_path": "Ruta base de la biblioteca",
       "ffmpeg_binary": "Ruta del ejecutable FFmpeg"
     },
     "templates": {
+      "section": "Plantillas de rutas",
       "album": "Plantilla de álbum",
       "track": "Plantilla de pista",
       "playlist": "Plantilla de playlist",
-      "mix": "Plantilla de mix"
-    }
+      "mix": "Plantilla de mix",
+      "preview": "Vista previa"
+    },
+    "saved": "Ajustes guardados"
   },
   "sync": {
     "errors": {

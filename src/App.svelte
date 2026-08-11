@@ -1,17 +1,75 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n'
-  // Vistas reales (Library/Devices/Settings) se añaden en un paso posterior del scaffold.
+  import { currentView } from './lib/stores/view'
+  import Devices from './views/Devices.svelte'
+  import Library from './views/Library.svelte'
+  import Settings from './views/Settings.svelte'
 </script>
 
-<main>
-  <h1>{$_('app.title')}</h1>
-  <p>Sistema de Sincronización de Audio Hi-Fi y Gestor de Biblioteca</p>
-</main>
+<div class="shell">
+  <nav>
+    <h1>{$_('app.title')}</h1>
+    <button class:active={$currentView === 'library'} on:click={() => currentView.set('library')}>
+      {$_('menu.library')}
+    </button>
+    <button class:active={$currentView === 'devices'} on:click={() => currentView.set('devices')}>
+      {$_('menu.devices')}
+    </button>
+    <button class:active={$currentView === 'settings'} on:click={() => currentView.set('settings')}>
+      {$_('menu.settings')}
+    </button>
+  </nav>
+
+  <main>
+    {#if $currentView === 'library'}
+      <Library />
+    {:else if $currentView === 'devices'}
+      <Devices />
+    {:else}
+      <Settings />
+    {/if}
+  </main>
+</div>
 
 <style>
+  .shell {
+    display: flex;
+    width: 100%;
+  }
+
+  nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    width: 200px;
+    flex-shrink: 0;
+    padding: 1.2rem 1rem;
+    border-right: 1px solid var(--border);
+  }
+
+  nav h1 {
+    font-size: 1.2rem;
+    margin: 0 0 1rem;
+  }
+
+  nav button {
+    text-align: left;
+    background: none;
+    border: none;
+    padding: 0.5rem 0.6rem;
+    border-radius: 6px;
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  nav button.active {
+    background: var(--accent-bg);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
   main {
-    margin: auto;
-    text-align: center;
-    padding: 2rem;
+    flex-grow: 1;
+    min-width: 0;
   }
 </style>

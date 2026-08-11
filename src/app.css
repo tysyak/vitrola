@@ -29,6 +29,26 @@
   }
 }
 
+/* El tema persistido en app_settings (ver módulos 10/11) gana sobre la
+   preferencia del sistema una vez que el JS lo aplica a <html data-theme>. */
+:root[data-theme='dark'] {
+  --text: #9ca3af;
+  --text-h: #f3f4f6;
+  --bg: #16171d;
+  --border: #2e303a;
+  --accent: #c084fc;
+  --accent-bg: rgba(192, 132, 252, 0.15);
+}
+
+:root[data-theme='light'] {
+  --text: #6b6375;
+  --text-h: #08060d;
+  --bg: #fff;
+  --border: #e5e4e7;
+  --accent: #aa3bff;
+  --accent-bg: rgba(170, 59, 255, 0.1);
+}
+
 * {
   box-sizing: border-box;
 }
