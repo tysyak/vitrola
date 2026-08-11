@@ -1,0 +1,13 @@
+[paths]
+download_base_path = "~/Music/Furina"
+path_binary_ffmpeg = "ffmpeg"
+
+[templates]
+format_album = "{album_artist}/{album_title}{album_explicit}/{track_volume_num_optional}{album_track_num}. {artist_name} - {track_title}{album_explicit}"
+format_track = "Tracks/{artist_name} - {track_title}{track_explicit}"
+format_playlist = "Playlists/{playlist_name}/{list_pos}. {artist_name} - {track_title}"
+format_mix = "Mix/{mix_name}/{artist_name} - {track_title}"
+
+[delimiters]
+filename_delimiter_artist = ", "
+filename_delimiter_album_artist = ", "

@@ -1,5 +1,6 @@
 pub mod db;
 pub mod error;
+pub mod path_router;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
