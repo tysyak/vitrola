@@ -1,0 +1,47 @@
+[package]
+name = "furina"
+version = "0.1.0"
+description = "Sistema de Sincronización de Audio Hi-Fi y Gestor de Biblioteca"
+authors = ["Cristian Romero Andrade"]
+license = ""
+repository = ""
+edition = "2021"
+rust-version = "1.85"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "furina_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.6.3" }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+tauri = { version = "2.11.3" }
+tauri-plugin-log = "2"
+tauri-plugin-dialog = "2.7.2"
+tauri-plugin-fs = "2.5.1"
+thiserror = "2.0.20"
+directories = "6.0.0"
+toml = "1.0.7"
+chrono = { version = "0.4.45", features = ["serde"] }
+rusqlite = { version = "0.40.2", features = ["bundled", "chrono"] }
+walkdir = "2.5.0"
+ignore = "0.4.30"
+blake3 = "1.8.6"
+rusb = "0.9.4"
+lofty = "0.22.2"
+rusqlite_migration = "2.6.0"
+symphonia = { version = "0.5.5", features = ["all"] }
+cpal = "0.17.1"
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "process", "fs", "sync", "time"] }
+rayon = "1.10.0"
+governor = "0.10.4"
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
