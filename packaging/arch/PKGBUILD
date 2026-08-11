@@ -1,0 +1,28 @@
+# Maintainer: Cristian Romero Andrade
+pkgname=furina
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Sistema de Sincronización de Audio Hi-Fi y Gestor de Biblioteca"
+arch=('x86_64')
+url="https://github.com/furina-app/furina"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'libmtp' 'gtk3' 'alsa-lib' 'ffmpeg')
+makedepends=('rust' 'nodejs' 'npm')
+
+# Sin source=(): este PKGBUILD se corre desde dentro del propio checkout
+# del repo (vía packaging/Containerfile + makepkg), no descarga nada.
+
+build() {
+  cd "$startdir/../.."
+  npm ci
+  npm run tauri build -- --bundles none
+}
+
+package() {
+  cd "$startdir/../.."
+  install -Dm755 "src-tauri/target/release/furina" "$pkgdir/usr/bin/furina"
+  install -Dm644 "src-tauri/icons/128x128.png" \
+    "$pkgdir/usr/share/icons/hicolor/128x128/apps/furina.png"
+  install -Dm644 "packaging/arch/furina.desktop" \
+    "$pkgdir/usr/share/applications/furina.desktop"
+}

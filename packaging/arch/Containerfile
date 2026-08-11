@@ -1,0 +1,18 @@
+# Empaquetado reproducible para Arch Linux (módulo 7): construye el
+# .pkg.tar.zst con makepkg dentro de un contenedor Podman aislado, sin
+# tocar el sistema del desarrollador.
+FROM archlinux:base-devel
+
+RUN pacman -Syu --noconfirm \
+        rust nodejs npm git \
+        webkit2gtk-4.1 libmtp gtk3 alsa-lib ffmpeg \
+    && useradd -m builder \
+    && echo 'builder ALL=(ALL) NOPASSWD: ALL' >> /etc/sudoers \
+    && pacman -Scc --noconfirm
+
+WORKDIR /build
+COPY --chown=builder:builder . .
+
+# makepkg se niega a correr como root.
+USER builder
+RUN cd packaging/arch && makepkg -s --noconfirm

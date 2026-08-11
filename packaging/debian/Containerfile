@@ -1,0 +1,22 @@
+# Empaquetado reproducible para Debian/Ubuntu (módulo 7): produce un
+# .deb con `cargo tauri build` dentro de un contenedor Podman aislado.
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        curl ca-certificates build-essential pkg-config \
+        libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
+        libssl-dev libmtp-dev libasound2-dev librsvg2-dev \
+        ffmpeg nodejs npm \
+    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+ENV PATH="/root/.cargo/bin:${PATH}"
+
+WORKDIR /build
+COPY . .
+
+RUN npm ci && npm run tauri build -- --bundles deb
+
+# El .deb resultante queda en src-tauri/target/release/bundle/deb/

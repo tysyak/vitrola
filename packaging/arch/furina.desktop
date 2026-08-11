@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Furina
+Comment=Sistema de Sincronización de Audio Hi-Fi y Gestor de Biblioteca
+Exec=furina
+Icon=furina
+Terminal=false
+Categories=AudioVideo;Audio;

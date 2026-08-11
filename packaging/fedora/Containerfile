@@ -1,0 +1,20 @@
+# Empaquetado reproducible para Fedora (módulo 7): produce un .rpm con
+# `cargo tauri build` dentro de un contenedor Podman aislado.
+FROM fedora:latest
+
+RUN dnf install -y \
+        curl gcc gcc-c++ make pkgconf-pkg-config \
+        webkit2gtk4.1-devel javascriptcoregtk4.1-devel \
+        openssl-devel libmtp-devel alsa-lib-devel \
+        ffmpeg nodejs npm \
+    && dnf clean all
+
+ENV PATH="/root/.cargo/bin:${PATH}"
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+
+WORKDIR /build
+COPY . .
+
+RUN npm ci && npm run tauri build -- --bundles rpm
+
+# El .rpm resultante queda en src-tauri/target/release/bundle/rpm/
