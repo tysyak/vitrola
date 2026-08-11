@@ -98,6 +98,21 @@ pub fn get_or_create_album(
     Ok(conn.last_insert_rowid())
 }
 
+/// Fija `cover_art_path` solo si el álbum todavía no tenía una portada
+/// registrada, para no pisar una carátula ya elegida manualmente por el
+/// usuario en una reimportación posterior.
+pub fn set_album_cover_if_missing(
+    conn: &Connection,
+    album_id: i64,
+    cover_path: &str,
+) -> Result<(), DbError> {
+    conn.execute(
+        "UPDATE albums SET cover_art_path = ?2 WHERE id = ?1 AND cover_art_path IS NULL",
+        params![album_id, cover_path],
+    )?;
+    Ok(())
+}
+
 pub fn list_albums(conn: &Connection) -> Result<Vec<Album>, DbError> {
     let mut stmt =
         conn.prepare("SELECT id, title, artist_id, release_year, cover_art_path FROM albums")?;
