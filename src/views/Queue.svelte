@@ -1,16 +1,16 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n'
-  import { playQueueIndex } from '../stores/player'
-  import { clearQueue, queue, queueIndex, removeFromQueue } from '../stores/queue'
+  import { playQueueIndex } from '../lib/stores/player'
+  import { clearQueue, queue, queueIndex, removeFromQueue } from '../lib/stores/queue'
 </script>
 
-<div class="queue-panel">
-  <div class="header">
-    <span>{$_('player.queue')} ({$queue.length})</span>
+<section>
+  <header>
+    <h2>{$_('player.queue')} ({$queue.length})</h2>
     {#if $queue.length > 0}
       <button on:click={() => clearQueue()}>{$_('player.queue_clear')}</button>
     {/if}
-  </div>
+  </header>
 
   {#if $queue.length === 0}
     <p class="empty">{$_('player.queue_empty')}</p>
@@ -18,9 +18,11 @@
     <ul>
       {#each $queue as track, i (`${i}-${track.id}`)}
         <li class:active={i === $queueIndex}>
+          <span class="index">{i + 1}</span>
           <button class="track-button" on:click={() => playQueueIndex(i)}>
-            {i + 1}. {track.title}
+            {track.title}
           </button>
+          <span class="format">{track.format.toUpperCase()}</span>
           <button
             class="remove-button"
             on:click={() => removeFromQueue(i)}
@@ -32,26 +34,18 @@
       {/each}
     </ul>
   {/if}
-</div>
+</section>
 
 <style>
-  .queue-panel {
-    border-top: 1px solid var(--border);
-    background: var(--bg);
-    max-height: 260px;
-    overflow-y: auto;
-    padding: 0.6rem 1rem;
+  section {
+    padding: 1.5rem;
+    width: 100%;
   }
-  .header {
+  header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 0.85em;
-    opacity: 0.8;
-    margin-bottom: 0.4rem;
-  }
-  .header button {
-    font-size: 0.85em;
+    margin-bottom: 1rem;
   }
   ul {
     list-style: none;
@@ -61,9 +55,10 @@
   li {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 0.6rem;
     border-radius: 6px;
-    padding: 0.15rem 0.3rem;
+    padding: 0.4rem 0.6rem;
+    border-bottom: 1px solid var(--border);
   }
   li.active {
     background: var(--accent-bg);
@@ -72,17 +67,27 @@
     color: var(--accent);
     font-weight: 600;
   }
+  .index {
+    opacity: 0.5;
+    font-size: 0.85em;
+    min-width: 1.5em;
+    text-align: right;
+  }
   .track-button {
     flex-grow: 1;
     text-align: left;
     background: none;
     border: none;
-    padding: 0.3rem 0.2rem;
+    padding: 0.2rem;
     color: var(--text);
     cursor: pointer;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .format {
+    opacity: 0.6;
+    font-size: 0.8em;
   }
   .remove-button {
     background: none;
@@ -91,7 +96,7 @@
     opacity: 0.6;
     cursor: pointer;
     padding: 0.2rem 0.5rem;
-    font-size: 1.1em;
+    font-size: 1.2em;
     line-height: 1;
   }
   .remove-button:hover {
@@ -99,8 +104,6 @@
     color: #e5484d;
   }
   .empty {
-    opacity: 0.6;
-    font-size: 0.9em;
-    margin: 0.4rem 0;
+    opacity: 0.7;
   }
 </style>

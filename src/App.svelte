@@ -1,11 +1,11 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n'
   import PlayerBar from './lib/components/PlayerBar.svelte'
-  import QueueList from './lib/components/QueueList.svelte'
   import { currentView } from './lib/stores/view'
-  import { showQueue } from './lib/stores/queue'
+  import { queue } from './lib/stores/queue'
   import Devices from './views/Devices.svelte'
   import Library from './views/Library.svelte'
+  import QueueView from './views/Queue.svelte'
   import Settings from './views/Settings.svelte'
 </script>
 
@@ -19,6 +19,9 @@
       <button class:active={$currentView === 'devices'} on:click={() => currentView.set('devices')}>
         {$_('menu.devices')}
       </button>
+      <button class:active={$currentView === 'queue'} on:click={() => currentView.set('queue')}>
+        {$_('player.queue')} ({$queue.length})
+      </button>
       <button class:active={$currentView === 'settings'} on:click={() => currentView.set('settings')}>
         {$_('menu.settings')}
       </button>
@@ -29,15 +32,14 @@
         <Library />
       {:else if $currentView === 'devices'}
         <Devices />
+      {:else if $currentView === 'queue'}
+        <QueueView />
       {:else}
         <Settings />
       {/if}
     </main>
   </div>
 
-  {#if $showQueue}
-    <QueueList />
-  {/if}
   <PlayerBar />
 </div>
 

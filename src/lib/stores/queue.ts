@@ -3,16 +3,10 @@ import type { Track } from '../types'
 
 export const queue = writable<Track[]>([])
 export const queueIndex = writable<number>(-1)
-export const showQueue = writable<boolean>(false)
 
-export const currentQueueTrack = derived(
-  [queue, queueIndex],
-  ([$queue, $queueIndex]) => ($queueIndex >= 0 && $queueIndex < $queue.length ? $queue[$queueIndex] : null),
-)
-
-// Derivados (no las funciones hasNext/hasPrevious de abajo) para uso en
-// plantillas Svelte: solo suscribiéndose a un store con `$` se vuelve a
-// evaluar cuando cambia; una función que internamente hace get() no.
+// Derivados, para uso en plantillas Svelte: solo suscribiéndose a un
+// store con `$` se vuelve a evaluar cuando cambia; una función que
+// internamente hace get() no.
 export const hasNextTrack = derived([queue, queueIndex], ([$queue, $queueIndex]) => $queueIndex + 1 < $queue.length)
 export const hasPreviousTrack = derived([queue, queueIndex], ([, $queueIndex]) => $queueIndex > 0)
 
@@ -76,12 +70,4 @@ export function jumpTo(index: number): Track | null {
     return q[index]
   }
   return null
-}
-
-export function hasNext(): boolean {
-  return get(queueIndex) + 1 < get(queue).length
-}
-
-export function hasPrevious(): boolean {
-  return get(queueIndex) > 0
 }

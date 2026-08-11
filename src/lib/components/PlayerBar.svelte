@@ -12,7 +12,8 @@
     stopTrack,
     togglePause,
   } from '../stores/player'
-  import { hasNextTrack, hasPreviousTrack, queue, showQueue } from '../stores/queue'
+  import { hasNextTrack, hasPreviousTrack, queue } from '../stores/queue'
+  import { currentView } from '../stores/view'
 
   let canvas: HTMLCanvasElement
   let ctx: CanvasRenderingContext2D | null = null
@@ -121,8 +122,8 @@
       <button on:click={stopTrack} title={$_('player.stop')}>⏹</button>
       <button
         class="queue-toggle"
-        class:active={$showQueue}
-        on:click={() => showQueue.update((v) => !v)}
+        class:active={$currentView === 'queue'}
+        on:click={() => currentView.set('queue')}
         title={$_('player.queue')}
       >
         {$_('player.queue')} ({$queue.length})
