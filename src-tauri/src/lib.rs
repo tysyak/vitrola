@@ -1,7 +1,13 @@
+pub mod commands;
 pub mod db;
 pub mod error;
 pub mod importer;
 pub mod path_router;
+pub mod state;
+
+use tauri::Manager;
+
+use state::AppState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -16,8 +22,20 @@ pub fn run() {
             .build(),
         )?;
       }
+
+      let data_dir = app.path().app_data_dir()?;
+      std::fs::create_dir_all(&data_dir)?;
+      let conn = db::open(data_dir.join("furina.db"))?;
+      app.manage(AppState::new(conn));
+
       Ok(())
     })
+    .invoke_handler(tauri::generate_handler![
+      commands::settings_commands::get_locale,
+      commands::settings_commands::set_locale,
+      commands::settings_commands::get_theme,
+      commands::settings_commands::set_theme,
+    ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
 }

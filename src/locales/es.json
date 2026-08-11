@@ -1,0 +1,61 @@
+{
+  "app": {
+    "title": "Furina"
+  },
+  "menu": {
+    "library": "Biblioteca",
+    "devices": "Dispositivos",
+    "settings": "Ajustes"
+  },
+  "library": {
+    "import_button": "Importar biblioteca",
+    "scanning": "Escaneando biblioteca...",
+    "empty": "No hay pistas en la biblioteca",
+    "tracks_imported": "{count} pistas importadas"
+  },
+  "devices": {
+    "no_devices": "No se detectaron dispositivos",
+    "connect_prompt": "Conecta un dispositivo Android por USB",
+    "sync_button": "Sincronizar"
+  },
+  "settings": {
+    "locale": {
+      "label": "Idioma"
+    },
+    "theme": {
+      "label": "Tema",
+      "dark": "Oscuro",
+      "light": "Claro"
+    },
+    "paths": {
+      "download_base_path": "Ruta base de la biblioteca",
+      "ffmpeg_binary": "Ruta del ejecutable FFmpeg"
+    },
+    "templates": {
+      "album": "Plantilla de álbum",
+      "track": "Plantilla de pista",
+      "playlist": "Plantilla de playlist",
+      "mix": "Plantilla de mix"
+    }
+  },
+  "sync": {
+    "errors": {
+      "device_locked": "El dispositivo está bloqueado. Desbloquea la pantalla para continuar.",
+      "mtp_busy": "El bus MTP está ocupado. Inténtalo de nuevo.",
+      "device_not_found": "No se encontró el dispositivo.",
+      "not_implemented": "Esta función todavía no está implementada."
+    },
+    "status": {
+      "ok": "Sincronización completada",
+      "not_implemented": "La sincronización todavía no está implementada"
+    }
+  },
+  "errors": {
+    "unknown": "Ocurrió un error inesperado"
+  },
+  "common": {
+    "cancel": "Cancelar",
+    "save": "Guardar",
+    "close": "Cerrar"
+  }
+}
