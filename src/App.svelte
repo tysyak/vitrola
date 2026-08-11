@@ -1,7 +1,9 @@
 <script lang="ts">
   import { _ } from 'svelte-i18n'
   import PlayerBar from './lib/components/PlayerBar.svelte'
+  import QueueList from './lib/components/QueueList.svelte'
   import { currentView } from './lib/stores/view'
+  import { showQueue } from './lib/stores/queue'
   import Devices from './views/Devices.svelte'
   import Library from './views/Library.svelte'
   import Settings from './views/Settings.svelte'
@@ -33,6 +35,9 @@
     </main>
   </div>
 
+  {#if $showQueue}
+    <QueueList />
+  {/if}
   <PlayerBar />
 </div>
 

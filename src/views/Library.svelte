@@ -5,7 +5,8 @@
   import { listen, type UnlistenFn } from '@tauri-apps/api/event'
   import { getTracks, importLibrary } from '../lib/api/importer'
   import { tracks } from '../lib/stores/library'
-  import { currentTrack, playbackState, playTrack } from '../lib/stores/player'
+  import { currentTrack, playbackState, playFromQueue } from '../lib/stores/player'
+  import { addToQueue } from '../lib/stores/queue'
   import { errorKeyFrom } from '../lib/errorMap'
   import type { Track } from '../lib/types'
 
@@ -60,13 +61,20 @@
   }
 
   function handlePlay(track: Track) {
-    // Decodificar una pista larga puede tardar varios segundos (module 5:
-    // se decodifica a memoria completa antes de sonar). Sin bloquear el
+    // Abrir+sondear el contenedor sigue tomando un instante aunque ya no
+    // se decodifique el archivo entero por adelantado. Sin bloquear el
     // botón mientras tanto, un segundo click sobre CUALQUIER fila cancela
-    // esa decodificación en curso y la reinicia desde cero — así nunca
-    // llega a sonar si el usuario reclickea creyendo que no pasó nada.
+    // ese arranque en curso y lo reinicia — mejor no dar pie a eso.
     if ($playbackState === 'Loading') return
-    playTrack(track)
+    // "Reproducir" en una fila arma la cola con la lista completa que se
+    // está viendo, empezando en esa pista — así Siguiente/Anterior tienen
+    // algo por donde moverse.
+    const index = $tracks.findIndex((t) => t.id === track.id)
+    playFromQueue($tracks, index === -1 ? 0 : index)
+  }
+
+  function handleAddToQueue(track: Track) {
+    addToQueue(track)
   }
 
   onMount(() => {
@@ -123,7 +131,7 @@
         <tbody>
           {#each $tracks as track (track.id)}
             <tr class:playing={$currentTrack?.id === track.id}>
-              <td>
+              <td class="row-actions">
                 <button
                   class="play-button"
                   disabled={$playbackState === 'Loading'}
@@ -132,6 +140,13 @@
                   {$currentTrack?.id === track.id && $playbackState === 'Loading'
                     ? $_('player.loading')
                     : $_('player.play')}
+                </button>
+                <button
+                  class="queue-button"
+                  on:click={() => handleAddToQueue(track)}
+                  title={$_('player.queue_add')}
+                >
+                  +
                 </button>
               </td>
               <td>{track.title}</td>
@@ -185,9 +200,19 @@
   tr.playing {
     background: var(--accent-bg);
   }
+  .row-actions {
+    display: flex;
+    gap: 0.3rem;
+    white-space: nowrap;
+  }
   .play-button {
     font-size: 0.8em;
     padding: 0.2rem 0.5rem;
+  }
+  .queue-button {
+    font-size: 0.8em;
+    padding: 0.2rem 0.5rem;
+    line-height: 1;
   }
   .empty {
     color: var(--text);

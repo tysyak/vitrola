@@ -69,8 +69,15 @@
     "play": "Reproducir",
     "pause": "Pausar",
     "stop": "Detener",
+    "previous": "Anterior",
+    "next": "Siguiente",
     "loading": "Cargando...",
-    "nothing_playing": "Nada reproduciéndose"
+    "nothing_playing": "Nada reproduciéndose",
+    "queue": "Cola",
+    "queue_empty": "La cola está vacía",
+    "queue_add": "Añadir a la cola",
+    "queue_remove": "Quitar de la cola",
+    "queue_clear": "Vaciar cola"
   },
   "errors": {
     "unknown": "Ocurrió un error inesperado"

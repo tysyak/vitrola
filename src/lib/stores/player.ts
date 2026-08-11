@@ -1,19 +1,27 @@
 import { get, writable } from 'svelte/store'
 import {
   getAudioSpectrum,
+  getPlaybackPosition,
   getPlaybackState,
   pausePlayback,
   playTrack as apiPlayTrack,
   resumePlayback,
+  seekPlayback,
   stopPlayback,
 } from '../api/audio'
 import type { PlaybackState, Track } from '../types'
+import * as queueStore from './queue'
 
 export const currentTrack = writable<Track | null>(null)
 export const playbackState = writable<PlaybackState>('Stopped')
 export const spectrum = writable<number[]>([])
+export const position = writable<number>(0)
 
 let rafHandle: number | null = null
+// Distingue "el backend reportó Stopped porque la pista terminó sola" (hay
+// que auto-avanzar a la siguiente de la cola) de "el usuario le dio a
+// Detener" (no hay que avanzar nada).
+let manualStop = false
 
 function stopPolling() {
   if (rafHandle !== null) {
@@ -24,23 +32,39 @@ function stopPolling() {
 
 /**
  * El backend no empuja el estado de reproducción por eventos (module 5):
- * redibujar un `<canvas>` a 60fps encaja mejor con `requestAnimationFrame`
- * sondeando que con IPC push. Se sondea mientras haya una pista cargada
- * (sonando o en pausa) y se corta sola en cuanto el backend reporta
- * `Stopped` — tanto por un stop() explícito como porque la pista terminó
- * sola (ver audio::player::run en Rust).
+ * redibujar un `<canvas>`/barra de progreso a 60fps encaja mejor con
+ * `requestAnimationFrame` sondeando que con IPC push. Se sondea mientras
+ * haya una pista cargada y se corta sola al llegar a `Stopped` — momento
+ * en el que, si no fue un stop() explícito, se avanza sola a la
+ * siguiente pista de la cola (si hay).
  */
 function startPolling() {
   if (rafHandle !== null) return
 
   const tick = async () => {
     try {
-      const [state, bars] = await Promise.all([getPlaybackState(), getAudioSpectrum()])
+      const [state, bars, pos] = await Promise.all([
+        getPlaybackState(),
+        getAudioSpectrum(),
+        getPlaybackPosition(),
+      ])
       playbackState.set(state)
       spectrum.set(bars)
+      position.set(pos)
+
       if (state === 'Stopped') {
-        currentTrack.set(null)
         stopPolling()
+        const wasManual = manualStop
+        manualStop = false
+        if (!wasManual) {
+          const next = queueStore.advanceIndex()
+          if (next) {
+            void playInternal(next)
+            return
+          }
+        }
+        currentTrack.set(null)
+        position.set(0)
         return
       }
     } catch {
@@ -52,17 +76,38 @@ function startPolling() {
   rafHandle = requestAnimationFrame(tick)
 }
 
-export async function playTrack(track: Track) {
+async function playInternal(track: Track) {
   currentTrack.set(track)
-  // El backend decodifica el archivo COMPLETO a memoria antes de poder
-  // sonar (module 5); en una pista larga eso puede tardar varios
-  // segundos. Sin este estado intermedio no hay ninguna señal visual
-  // durante esa espera, lo que invita a reclickear "Reproducir" — y cada
-  // click nuevo cancela la decodificación en curso y la reinicia desde
-  // cero, así que nunca llega a sonar.
+  // El backend decodifica en streaming (arranca casi al instante), pero
+  // abrir+sondear el contenedor sigue tomando un instante — este estado
+  // intermedio evita que la UI parezca no haber reaccionado al click.
   playbackState.set('Loading')
+  position.set(0)
   startPolling()
   await apiPlayTrack(track.file_path)
+}
+
+/** Reemplaza la cola por `tracks` y arranca en `startIndex`. */
+export async function playFromQueue(tracks: Track[], startIndex: number) {
+  queueStore.setQueue(tracks, startIndex)
+  const track = tracks[startIndex]
+  if (track) await playInternal(track)
+}
+
+export async function playNext() {
+  const next = queueStore.advanceIndex()
+  if (next) await playInternal(next)
+}
+
+export async function playPrevious() {
+  const previous = queueStore.retreatIndex()
+  if (previous) await playInternal(previous)
+}
+
+/** Salta directamente a `index` dentro de la cola actual y reproduce. */
+export async function playQueueIndex(index: number) {
+  const track = queueStore.jumpTo(index)
+  if (track) await playInternal(track)
 }
 
 export async function togglePause() {
@@ -76,10 +121,17 @@ export async function togglePause() {
   }
 }
 
+export async function seekTo(seconds: number) {
+  position.set(seconds)
+  await seekPlayback(seconds)
+}
+
 export async function stopTrack() {
+  manualStop = true
   await stopPlayback()
   playbackState.set('Stopped')
   spectrum.set([])
+  position.set(0)
   currentTrack.set(null)
   stopPolling()
 }
