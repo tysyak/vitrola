@@ -40,7 +40,7 @@ cpal = "0.17.1"
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "process", "fs", "sync", "time"] }
 rayon = "1.10.0"
 governor = "0.10.4"
-reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls"] }
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls", "query"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

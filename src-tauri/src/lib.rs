@@ -4,6 +4,10 @@ pub mod error;
 pub mod importer;
 pub mod path_router;
 pub mod state;
+pub mod tagging;
+#[cfg(test)]
+pub mod test_support;
+pub mod usb;
 
 use tauri::Manager;
 
