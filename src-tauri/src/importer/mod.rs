@@ -7,4 +7,7 @@ pub mod cover;
 pub mod hasher;
 pub mod scanner;
 
-pub use scanner::{import_library, insert_scanned_tracks, scan_library, ImportSummary, ScannedTrack};
+pub use scanner::{
+    count_audio_files, import_library, insert_scanned_tracks, scan_library,
+    scan_library_with_progress, ImportSummary, ScanProgress, ScannedTrack,
+};

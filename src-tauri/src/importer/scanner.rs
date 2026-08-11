@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use lofty::prelude::*;
 use rusqlite::Connection;
+use serde::Serialize;
 use walkdir::WalkDir;
 
 use crate::db::models::NewTrack;
@@ -35,6 +36,15 @@ pub struct ScannedTrack {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ImportSummary {
     pub tracks_scanned: usize,
+}
+
+/// Progreso de un escaneo en curso, para poder pintar una barra de
+/// progreso real (no indeterminada) incluso en bibliotecas extensas.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ScanProgress {
+    pub scanned: usize,
+    pub total: usize,
+    pub current_file: String,
 }
 
 fn is_audio_file(path: &Path) -> bool {
@@ -128,17 +138,45 @@ fn scan_file(
     })
 }
 
-/// Recorre `root` recursivamente y escanea cada archivo de audio
-/// encontrado. No falla la importación completa por un solo archivo malo:
-/// los errores de E/S al abrir un archivo puntual se registran y se
-/// continúa con el resto (solo `root` inválido es fatal).
-pub fn scan_library(root: &Path) -> Result<Vec<ScannedTrack>, ImporterError> {
+/// Cuenta cuántos archivos de audio hay bajo `root` sin leer su contenido
+/// (solo extensión + `is_file`): un recorrido barato, usado para poder dar
+/// un total real a la barra de progreso antes de arrancar el escaneo
+/// pesado (hashing + lectura de tags).
+pub fn count_audio_files(root: &Path) -> Result<usize, ImporterError> {
     if !root.is_dir() {
         return Err(ImporterError::InvalidRoot);
     }
 
+    let count = WalkDir::new(root)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !is_hidden(e))
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file() && is_audio_file(e.path()))
+        .count();
+
+    Ok(count)
+}
+
+/// Recorre `root` recursivamente y escanea cada archivo de audio
+/// encontrado, invocando `on_progress` después de cada uno (éxito o
+/// fallo) con el conteo acumulado y el nombre del archivo recién
+/// procesado, para poder mostrar tanto una barra de progreso real como
+/// qué se está añadiendo en cada momento. No falla la importación
+/// completa por un solo archivo malo: los errores de E/S al abrir un
+/// archivo puntual se registran y se continúa con el resto (solo `root`
+/// inválido es fatal).
+pub fn scan_library_with_progress<F>(
+    root: &Path,
+    mut on_progress: F,
+) -> Result<Vec<ScannedTrack>, ImporterError>
+where
+    F: FnMut(ScanProgress),
+{
+    let total = count_audio_files(root)?;
+
     let mut cover_cache = HashMap::new();
     let mut tracks = Vec::new();
+    let mut scanned = 0usize;
 
     for entry in WalkDir::new(root)
         .into_iter()
@@ -151,10 +189,26 @@ pub fn scan_library(root: &Path) -> Result<Vec<ScannedTrack>, ImporterError> {
                 Ok(track) => tracks.push(track),
                 Err(err) => log::warn!("no se pudo escanear {}: {err}", path.display()),
             }
+
+            scanned += 1;
+            on_progress(ScanProgress {
+                scanned,
+                total,
+                current_file: path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or_default()
+                    .to_string(),
+            });
         }
     }
 
     Ok(tracks)
+}
+
+/// Conveniencia sin reporte de progreso (tests, scripts).
+pub fn scan_library(root: &Path) -> Result<Vec<ScannedTrack>, ImporterError> {
+    scan_library_with_progress(root, |_| {})
 }
 
 /// Inserta pistas ya escaneadas (ver [`scan_library`]) en una única
@@ -240,6 +294,55 @@ mod tests {
         std::fs::write(album_dir.join("cover.jpg"), b"fake-cover").unwrap();
         // Un archivo no-audio en medio no debe interferir con el escaneo.
         std::fs::write(album_dir.join("notas.txt"), b"esto no es audio").unwrap();
+    }
+
+    /// Árbol con varias pistas, para poder observar el progreso incremental
+    /// (una sola pista no distingue "a mitad de camino" de "terminado").
+    fn build_multi_track_fixture(root: &Path) -> usize {
+        let album_dir = root.join("Varios").join("Compilado");
+        std::fs::create_dir_all(&album_dir).unwrap();
+        let track_count = 5;
+        for i in 1..=track_count {
+            std::fs::write(album_dir.join(format!("{i:02} - Pista.flac")), b"not-a-real-flac")
+                .unwrap();
+        }
+        std::fs::write(album_dir.join("notas.txt"), b"esto no es audio").unwrap();
+        track_count
+    }
+
+    #[test]
+    fn count_audio_files_ignores_non_audio_extensions() {
+        let dir = tempfile::tempdir().unwrap();
+        let expected = build_multi_track_fixture(dir.path());
+        assert_eq!(count_audio_files(dir.path()).unwrap(), expected);
+    }
+
+    #[test]
+    fn count_audio_files_rejects_non_directory_root() {
+        let err = count_audio_files(Path::new("/no/existe")).unwrap_err();
+        assert!(matches!(err, ImporterError::InvalidRoot));
+    }
+
+    #[test]
+    fn scan_library_with_progress_reports_one_call_per_file_with_a_stable_total() {
+        let dir = tempfile::tempdir().unwrap();
+        let expected = build_multi_track_fixture(dir.path());
+
+        let mut updates: Vec<ScanProgress> = Vec::new();
+        let tracks =
+            scan_library_with_progress(dir.path(), |progress| updates.push(progress)).unwrap();
+
+        assert_eq!(tracks.len(), expected);
+        assert_eq!(updates.len(), expected, "una llamada de progreso por archivo");
+
+        // El total no cambia entre llamadas y el conteo avanza de 1 en 1
+        // hasta llegar exactamente al total.
+        for (i, update) in updates.iter().enumerate() {
+            assert_eq!(update.total, expected);
+            assert_eq!(update.scanned, i + 1);
+            assert!(!update.current_file.is_empty());
+        }
+        assert_eq!(updates.last().unwrap().scanned, updates.last().unwrap().total);
     }
 
     #[test]

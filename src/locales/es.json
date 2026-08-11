@@ -12,6 +12,7 @@
     "scanning": "Escaneando biblioteca...",
     "empty": "No hay pistas en la biblioteca",
     "tracks_imported": "{count} pistas importadas",
+    "scan_progress": "Añadiendo: {file} ({scanned}/{total})",
     "column_title": "Título",
     "column_format": "Formato",
     "column_duration": "Duración"
