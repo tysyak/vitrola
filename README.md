@@ -1,47 +1,73 @@
-# Svelte + TS + Vite
+# Furina
 
-This template should help get you started developing with Svelte and TypeScript in Vite.
+Sistema de escritorio de alto rendimiento para gestión de bibliotecas musicales, decodificación Hi-Fi (bit-perfect) y sincronización bidireccional con Android. Ver [`CLAUDE.md`](./CLAUDE.md) para la especificación completa del proyecto.
 
-## Recommended IDE Setup
+**Stack:** Svelte + TypeScript (Vite, sin SvelteKit) · Rust · Tauri v2 · SQLite (`rusqlite`, modo WAL) · `symphonia`/`cpal` · `lofty` · FFmpeg.
 
-[VS Code](https://code.visualstudio.com/) + [Svelte](https://marketplace.visualstudio.com/items?itemName=svelte.svelte-vscode).
+## Requisitos
 
-## Need an official Svelte framework?
+- Node.js 20+ y npm
+- Rust estable (`rustup`) y las dependencias nativas de Tauri v2 para Linux (WebKit2GTK 4.1, GTK3, `libmtp`)
+- `ffmpeg` (transcodificación) y `adb`/`pkexec` disponibles en el `PATH` si se va a probar sincronización/udev en el futuro
 
-Check out [SvelteKit](https://github.com/sveltejs/kit#readme), which is also powered by Vite. Deploy anywhere with its serverless-first approach and adapt to various platforms, with out of the box support for TypeScript, SCSS, and Less, and easily-added support for mdsvex, GraphQL, PostCSS, Tailwind CSS, and more.
+## Comandos clave
 
-## Technical considerations
+```bash
+npm install          # dependencias del frontend
+npm run tauri dev    # desarrollo con hot-reload (abre la ventana de escritorio)
+npm run build        # build de producción del frontend (dist/)
+npm run check        # type-check de TS/Svelte
 
-**Why use this over SvelteKit?**
-
-- It brings its own routing solution which might not be preferable for some users.
-- It is first and foremost a framework that just happens to use Vite under the hood, not a Vite app.
-
-This template contains as little as possible to get started with Vite + TypeScript + Svelte, while taking into account the developer experience with regards to HMR and intellisense. It demonstrates capabilities on par with the other `create-vite` templates and is a good starting point for beginners dipping their toes into a Vite + Svelte project.
-
-Should you later need the extended capabilities and extensibility provided by SvelteKit, the template has been structured similarly to SvelteKit so that it is easy to migrate.
-
-**Why `global.d.ts` instead of `compilerOptions.types` inside `jsconfig.json` or `tsconfig.json`?**
-
-Setting `compilerOptions.types` shuts out all other types not explicitly listed in the configuration. Using triple-slash references keeps the default TypeScript setting of accepting type information from the entire workspace, while also adding `svelte` and `vite/client` type information.
-
-**Why include `.vscode/extensions.json`?**
-
-Other templates indirectly recommend extensions via the README, but this file allows VS Code to prompt the user to install the recommended extension upon opening the project.
-
-**Why enable `allowJs` in the TS template?**
-
-While `allowJs: false` would indeed prevent the use of `.js` files in the project, it does not prevent the use of JavaScript syntax in `.svelte` files. In addition, it would force `checkJs: false`, bringing the worst of both worlds: not being able to guarantee the entire codebase is TypeScript, and also having worse typechecking for the existing JavaScript. In addition, there are valid use cases in which a mixed codebase may be relevant.
-
-**Why is HMR not preserving my local component state?**
-
-HMR state preservation comes with a number of gotchas! It has been disabled by default in both `svelte-hmr` and `@sveltejs/vite-plugin-svelte` due to its often surprising behavior. You can read the details [here](https://github.com/rixo/svelte-hmr#svelte-hmr).
-
-If you have state that's important to retain within a component, consider creating an external store which would not be replaced by HMR.
-
-```ts
-// store.ts
-// An extremely simple external store
-import { writable } from 'svelte/store'
-export default writable(0)
+cd src-tauri
+cargo clippy -- -D warnings   # linter estricto
+cargo test                    # unitarios + integración (ver nota de tests abajo)
 ```
+
+## Estado de los módulos
+
+Esta primera pasada del scaffold implementa de forma **real y funcional** todo lo que no depende de un dispositivo Android conectado ni de escritura privilegiada del sistema:
+
+| Módulo (spec) | Estado |
+|---|---|
+| 4. Gestión de Estado (DB) / 11. Migraciones | ✅ Real — `rusqlite_migration`, PRAGMAs por conexión |
+| 5. Motor de Audio (Hi-Fi Core) | ✅ Real — `symphonia` + `cpal`, hilo dedicado |
+| 6. Edición de Metadatos (Tagging API) | ✅ Real — `lofty` + MusicBrainz/Cover Art Archive (rate limit 1 req/s) |
+| 3. Transcodificación | ✅ Real — invocación async de `ffmpeg` + caché en `~/.cache/furina` |
+| 8. Auto-Descubrimiento (Library Importer) | ✅ Real — escaneo, fallback a carpetas, blake3, batch insert |
+| 9. Motor de Plantillas y Rutas | ✅ Real — `config.toml`, saneamiento por segmento |
+| 10. i18n | ✅ Real — español por defecto, `svelte-i18n`, backend nunca envía strings localizados |
+| 1. USB (detección) | ✅ Real — enumeración `rusb` (idVendor/idProduct) |
+| 2. Sync Engine (delta) | ✅ Real — comparación de hashes contra `sync_ledger` |
+| 1. USB (reglas udev) | 🚧 Stub — requiere escritura privilegiada real (`pkexec`/`udevadm`) |
+| 2. Sync Engine (ADB/MTP) | 🚧 Stub — requiere un dispositivo Android conectado |
+| 7. Empaquetado | 🚧 Esqueletos de Containerfile/PKGBUILD, no probados en CI todavía |
+
+Los módulos marcados como stub devuelven códigos de error tipados (`ERR_SYNC_NOT_IMPLEMENTED`, `ERR_USB_NOT_IMPLEMENTED`) en vez de simular funcionalidad que no existe.
+
+## Tests
+
+```bash
+cd src-tauri
+cargo test                 # suite normal: no requiere red, dispositivo de audio ni ffmpeg
+cargo test -- --ignored    # suite de integración: requiere ffmpeg del sistema y/o
+                            # un dispositivo de audio real; los tests de red
+                            # (MusicBrainz/Cover Art Archive) siguen sin correr salvo
+                            # que se ejecuten explícitamente contra la API pública
+```
+
+## Empaquetado
+
+Los Containerfiles bajo `packaging/` aíslan el build en Podman y no forman parte del loop de desarrollo:
+
+```bash
+packaging/build.sh arch     # .pkg.tar.zst vía PKGBUILD/makepkg
+packaging/build.sh debian   # .deb vía cargo tauri build
+packaging/build.sh fedora   # .rpm vía cargo tauri build
+packaging/build.sh all
+```
+
+## Normativas de desarrollo
+
+- Sin `panic!` en rutas alcanzables desde comandos Tauri: errores tipados vía `thiserror` (`src-tauri/src/error.rs`), con códigos constantes (`ERR_*`) que el frontend traduce — el backend nunca envía strings localizados.
+- Operaciones de I/O (escaneo, transcodificación, decodificación de audio) corren en hilos dedicados o tareas de bloqueo, nunca en el hilo de IPC de Tauri.
+- Commits atómicos, sin coautores.
