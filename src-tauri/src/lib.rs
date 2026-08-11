@@ -66,6 +66,8 @@ pub fn run() {
       commands::audio_commands::stop_playback,
       commands::audio_commands::get_playback_state,
       commands::audio_commands::get_audio_spectrum,
+      commands::audio_commands::seek_playback,
+      commands::audio_commands::get_playback_position,
       commands::tagging_commands::write_tags,
       commands::tagging_commands::fetch_musicbrainz_metadata,
       commands::tagging_commands::fetch_cover_art,

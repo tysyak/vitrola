@@ -7,19 +7,18 @@ use std::time::Duration;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use serde::{Deserialize, Serialize};
 
-use super::decoder::decode_file;
+use super::decoder::open_track;
 use super::output::{default_output_device, matching_output_config};
 use super::spectrum::SpectrumAnalyzer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlaybackState {
     Stopped,
-    /// Decodificando el archivo completo a memoria (module 5) antes de
-    /// poder arrancar el stream de salida. Para una pista larga esto
-    /// puede tardar unos segundos nada despreciables — sin este estado
-    /// intermedio, la UI no tiene forma de distinguir "está cargando" de
-    /// "no hizo nada", lo que invita a reclickear play y cancelar/reiniciar
-    /// la decodificación en curso una y otra vez sin que llegue a sonar.
+    /// Abriendo el contenedor y decodificando el primer paquete (module
+    /// 5). Con streaming esto suele ser casi instantáneo, pero se deja
+    /// como red de seguridad para contenedores con índices grandes o
+    /// discos lentos — sin este estado intermedio la UI no distingue
+    /// "está cargando" de "no hizo nada".
     Loading,
     Playing,
     Paused,
@@ -30,16 +29,32 @@ enum PlaybackCommand {
     Pause,
     Resume,
     Stop,
+    Seek(f64),
+}
+
+/// Mensaje del hilo de decodificación hacia el callback de audio. Un solo
+/// tipo de mensaje basta: el fin de la pista se detecta cuando el canal se
+/// desconecta (el hilo de decodificación suelta `tx` al terminar su bucle),
+/// no con un mensaje explícito de "terminé".
+enum DecodeMsg {
+    Chunk(Vec<f32>),
 }
 
 /// Orquestador de reproducción (module 5): decodificación + salida cpal
 /// corren enteramente en un hilo dedicado, nunca en el hilo de IPC de
 /// Tauri (normativa "Bloqueos UI"). El control llega por un `mpsc` desde
-/// cualquier hilo que llame a `play`/`pause`/`resume`/`stop`.
+/// cualquier hilo que llame a `play`/`pause`/`resume`/`stop`/`seek`.
+///
+/// La decodificación es en streaming: solo se decodifica el primer
+/// paquete antes de arrancar a sonar, y un hilo aparte sigue decodificando
+/// el resto mientras ya está sonando — decodificar el archivo completo
+/// antes de reproducir (el diseño anterior) tardaba varios segundos en
+/// pistas largas sin dar ninguna señal a la UI.
 pub struct AudioPlayer {
     tx: mpsc::Sender<PlaybackCommand>,
     state: Arc<Mutex<PlaybackState>>,
     spectrum: Arc<Mutex<Vec<f32>>>,
+    position: Arc<Mutex<f64>>,
 }
 
 impl AudioPlayer {
@@ -47,18 +62,19 @@ impl AudioPlayer {
         let (tx, rx) = mpsc::channel();
         let state = Arc::new(Mutex::new(PlaybackState::Stopped));
         let spectrum = Arc::new(Mutex::new(Vec::new()));
+        let position = Arc::new(Mutex::new(0.0));
         let state_for_thread = Arc::clone(&state);
         let spectrum_for_thread = Arc::clone(&spectrum);
+        let position_for_thread = Arc::clone(&position);
 
-        std::thread::spawn(move || run(rx, state_for_thread, spectrum_for_thread));
+        std::thread::spawn(move || run(rx, state_for_thread, spectrum_for_thread, position_for_thread));
 
-        Self { tx, state, spectrum }
+        Self { tx, state, spectrum, position }
     }
 
     /// Encola la reproducción de `path`. Es "fire and forget": si falla la
     /// decodificación o no hay dispositivo de salida, el hilo de audio deja
     /// el estado en `Stopped` — el llamador debe consultar [`Self::state`]
-    /// (o, ya wireado a comandos Tauri, escuchar el evento correspondiente)
     /// en vez de esperar un `Result` síncrono de esta llamada.
     pub fn play(&self, path: PathBuf) {
         let _ = self.tx.send(PlaybackCommand::Play(path));
@@ -76,8 +92,19 @@ impl AudioPlayer {
         let _ = self.tx.send(PlaybackCommand::Stop);
     }
 
+    /// Salta a `seconds` dentro de la pista actual. No hace nada si no
+    /// hay ninguna pista cargada.
+    pub fn seek(&self, seconds: f64) {
+        let _ = self.tx.send(PlaybackCommand::Seek(seconds));
+    }
+
     pub fn state(&self) -> PlaybackState {
         *self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Segundos transcurridos desde el inicio de la pista actual.
+    pub fn position(&self) -> f64 {
+        *self.position.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Últimas `BAR_COUNT` magnitudes calculadas por el analizador de
@@ -97,19 +124,119 @@ fn set_state(state: &Mutex<PlaybackState>, value: PlaybackState) {
     *state.lock().unwrap_or_else(|p| p.into_inner()) = value;
 }
 
+fn clear_spectrum(spectrum: &Mutex<Vec<f32>>) {
+    spectrum.lock().unwrap_or_else(|p| p.into_inner()).clear();
+}
+
+/// Buffer intermedio entre el hilo de decodificación y el callback de
+/// audio (que no puede bloquearse esperando datos). `fill` nunca espera:
+/// si el hilo de decodificación no ha producido suficiente todavía, el
+/// resto del buffer de salida se rellena con silencio en el llamador.
+struct StreamBuffer {
+    rx: mpsc::Receiver<DecodeMsg>,
+    leftover: Vec<f32>,
+    leftover_pos: usize,
+    decoder_done: bool,
+}
+
+impl StreamBuffer {
+    fn fill(&mut self, out: &mut [f32]) -> usize {
+        let mut written = 0;
+        while written < out.len() {
+            if self.leftover_pos < self.leftover.len() {
+                let available = self.leftover.len() - self.leftover_pos;
+                let need = out.len() - written;
+                let n = available.min(need);
+                out[written..written + n]
+                    .copy_from_slice(&self.leftover[self.leftover_pos..self.leftover_pos + n]);
+                self.leftover_pos += n;
+                written += n;
+                continue;
+            }
+            match self.rx.try_recv() {
+                Ok(DecodeMsg::Chunk(chunk)) => {
+                    self.leftover = chunk;
+                    self.leftover_pos = 0;
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.decoder_done = true;
+                    break;
+                }
+            }
+        }
+        written
+    }
+
+    /// El hilo de decodificación terminó (fin de pista o error) Y ya se
+    /// consumió hasta el último byte que llegó a mandar.
+    fn is_finished(&self) -> bool {
+        self.decoder_done && self.leftover_pos >= self.leftover.len()
+    }
+}
+
+/// Abre `path`, busca `start_seconds` si no es 0, decodifica el primer
+/// paquete (rápido: eso ya alcanza para arrancar a sonar) y deja un hilo
+/// aparte decodificando el resto mientras el stream de `cpal` ya está
+/// activo — a diferencia de decodificar el archivo entero por adelantado,
+/// que en una pista larga tardaba varios segundos sin dar ninguna señal.
 fn start_stream(
     path: &Path,
+    start_seconds: f64,
     paused: Arc<AtomicBool>,
     finished: Arc<AtomicBool>,
     spectrum: Arc<Mutex<Vec<f32>>>,
+    position: Arc<Mutex<f64>>,
 ) -> Result<cpal::Stream, crate::error::AudioError> {
-    let decoded = decode_file(path)?;
-    let device = default_output_device()?;
-    let config = matching_output_config(&device, decoded.spec)?;
-    let channels = config.channels as usize;
+    let mut track = open_track(path)?;
+    if start_seconds > 0.0 {
+        track.seek(start_seconds)?;
+    }
 
-    let samples = decoded.samples;
-    let mut pos = 0usize;
+    let (first_chunk, spec) = track.next_chunk()?.ok_or_else(|| {
+        crate::error::AudioError::Decode("la pista no tiene audio decodificable".to_string())
+    })?;
+
+    let device = default_output_device()?;
+    let config = matching_output_config(&device, spec)?;
+    let channels = config.channels.max(1) as usize;
+    let sample_rate = spec.sample_rate;
+
+    *position.lock().unwrap_or_else(|p| p.into_inner()) = start_seconds;
+
+    // Colchón de unos pocos segundos: absorbe el jitter normal del hilo de
+    // decodificación sin usar memoria sin límite en pistas muy largas
+    // (a diferencia de decodificar todo el archivo por adelantado).
+    const CHANNEL_CAPACITY: usize = 64;
+    let (tx, rx) = mpsc::sync_channel::<DecodeMsg>(CHANNEL_CAPACITY);
+    let _ = tx.send(DecodeMsg::Chunk(first_chunk));
+
+    std::thread::spawn(move || {
+        loop {
+            match track.next_chunk() {
+                Ok(Some((chunk, _))) => {
+                    if tx.send(DecodeMsg::Chunk(chunk)).is_err() {
+                        break; // el stream se detuvo/cambió de pista: no seguir decodificando
+                    }
+                }
+                Ok(None) => break, // fin de la pista
+                Err(err) => {
+                    log::warn!("error decodificando: {err}");
+                    break;
+                }
+            }
+        }
+        // Al terminar el bucle, `tx` se dropea junto con el hilo,
+        // desconectando el canal: es la señal de "no vendrá más" que
+        // `StreamBuffer::is_finished` necesita, sin un mensaje explícito.
+    });
+
+    let mut stream_buffer = StreamBuffer {
+        rx,
+        leftover: Vec::new(),
+        leftover_pos: 0,
+        decoder_done: false,
+    };
     let mut analyzer = SpectrumAnalyzer::new(spectrum);
 
     let stream = device
@@ -120,17 +247,22 @@ fn start_stream(
                     data.fill(0.0);
                     return;
                 }
-                for sample in data.iter_mut() {
-                    *sample = samples.get(pos).copied().unwrap_or(0.0);
-                    pos += 1;
+
+                let written = stream_buffer.fill(data);
+                if written < data.len() {
+                    // No hay suficiente decodificado todavía (o se acabó la
+                    // pista): silencio en vez de repetir/basura.
+                    data[written..].fill(0.0);
                 }
                 analyzer.feed(data, channels);
-                if pos >= samples.len() {
-                    // Fin de pista: se lo señalizamos al hilo de control
-                    // (bandera atómica, segura de tocar desde el callback
-                    // de tiempo real) para que detenga el stream y limpie
-                    // el estado — este callback sigue pidiendo muestras
-                    // que ya no existen y solo produciría silencio.
+
+                if written > 0 {
+                    let frames = written / channels;
+                    *position.lock().unwrap_or_else(|p| p.into_inner()) +=
+                        frames as f64 / f64::from(sample_rate);
+                }
+
+                if stream_buffer.is_finished() {
                     finished.store(true, Ordering::Relaxed);
                 }
             },
@@ -146,22 +278,17 @@ fn start_stream(
     Ok(stream)
 }
 
-fn clear_spectrum(spectrum: &Mutex<Vec<f32>>) {
-    spectrum
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .clear();
-}
-
 fn run(
     rx: mpsc::Receiver<PlaybackCommand>,
     state: Arc<Mutex<PlaybackState>>,
     spectrum: Arc<Mutex<Vec<f32>>>,
+    position: Arc<Mutex<f64>>,
 ) {
     // El `cpal::Stream` activo vive en esta variable local al hilo: nunca
     // cruza a otro hilo, así que no importa que no sea `Send` en algunos
     // backends.
     let mut current_stream: Option<cpal::Stream> = None;
+    let mut current_path: Option<PathBuf> = None;
     let paused = Arc::new(AtomicBool::new(false));
     let finished = Arc::new(AtomicBool::new(false));
 
@@ -175,21 +302,24 @@ fn run(
                 current_stream = None; // suelta/detiene el stream anterior
                 paused.store(false, Ordering::Relaxed);
                 finished.store(false, Ordering::Relaxed);
-                clear_spectrum(&spectrum); // no dejar barras de la pista anterior
-                // `start_stream` decodifica el archivo completo a memoria
-                // antes de devolver el control; en una pista larga eso
-                // puede tardar varios segundos. Se marca Loading ANTES de
-                // esa llamada bloqueante para que quien esté sondeando
-                // get_playback_state() lo vea de inmediato, no solo al
-                // terminar.
+                clear_spectrum(&spectrum);
                 set_state(&state, PlaybackState::Loading);
-                match start_stream(&path, Arc::clone(&paused), Arc::clone(&finished), Arc::clone(&spectrum)) {
+                match start_stream(
+                    &path,
+                    0.0,
+                    Arc::clone(&paused),
+                    Arc::clone(&finished),
+                    Arc::clone(&spectrum),
+                    Arc::clone(&position),
+                ) {
                     Ok(stream) => {
                         current_stream = Some(stream);
+                        current_path = Some(path);
                         set_state(&state, PlaybackState::Playing);
                     }
                     Err(err) => {
                         log::warn!("no se pudo iniciar la reproducción de {}: {err}", path.display());
+                        current_path = None;
                         set_state(&state, PlaybackState::Stopped);
                     }
                 }
@@ -208,12 +338,38 @@ fn run(
             }
             Ok(PlaybackCommand::Stop) => {
                 current_stream = None;
+                current_path = None;
                 clear_spectrum(&spectrum);
                 set_state(&state, PlaybackState::Stopped);
+            }
+            Ok(PlaybackCommand::Seek(seconds)) => {
+                if let Some(path) = current_path.clone() {
+                    current_stream = None; // suelta el stream viejo (y con él, su hilo de decode)
+                    finished.store(false, Ordering::Relaxed);
+                    clear_spectrum(&spectrum);
+                    // `paused` no se toca: un seek no debe des-pausar ni
+                    // reanudar por sí solo.
+                    match start_stream(
+                        &path,
+                        seconds,
+                        Arc::clone(&paused),
+                        Arc::clone(&finished),
+                        Arc::clone(&spectrum),
+                        Arc::clone(&position),
+                    ) {
+                        Ok(stream) => current_stream = Some(stream),
+                        Err(err) => {
+                            log::warn!("no se pudo buscar en {}: {err}", path.display());
+                            current_path = None;
+                            set_state(&state, PlaybackState::Stopped);
+                        }
+                    }
+                }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if current_stream.is_some() && finished.load(Ordering::Relaxed) {
                     current_stream = None;
+                    current_path = None;
                     clear_spectrum(&spectrum);
                     set_state(&state, PlaybackState::Stopped);
                 }
@@ -252,10 +408,17 @@ mod tests {
     }
 
     #[test]
+    fn spawn_starts_at_position_zero() {
+        let player = AudioPlayer::spawn();
+        assert_eq!(player.position(), 0.0);
+    }
+
+    #[test]
     fn pause_resume_stop_without_active_playback_never_panic() {
         let player = AudioPlayer::spawn();
         player.pause();
         player.resume();
+        player.seek(5.0);
         player.stop();
         assert!(wait_until(&player, PlaybackState::Stopped, Duration::from_millis(200)));
     }
@@ -321,5 +484,48 @@ mod tests {
         // Nadie llama a stop(): debe transicionar solo al terminar la pista.
         assert!(wait_until(&player, PlaybackState::Stopped, Duration::from_secs(3)));
         assert!(player.spectrum().is_empty());
+    }
+
+    #[test]
+    #[ignore]
+    fn position_advances_roughly_in_real_time_while_playing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tone.wav");
+        crate::test_support::write_test_wav(&path, 44_100, 44_100 * 3);
+
+        let player = AudioPlayer::spawn();
+        player.play(path);
+        assert!(wait_until(&player, PlaybackState::Playing, Duration::from_secs(2)));
+
+        std::thread::sleep(Duration::from_millis(800));
+        let position = player.position();
+        assert!(
+            (0.5..=1.2).contains(&position),
+            "se esperaba ~0.8s de posición tras 800ms sonando, fue {position}"
+        );
+
+        player.stop();
+    }
+
+    #[test]
+    #[ignore]
+    fn seek_jumps_the_reported_position_forward() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tone.wav");
+        crate::test_support::write_test_wav(&path, 44_100, 44_100 * 5);
+
+        let player = AudioPlayer::spawn();
+        player.play(path);
+        assert!(wait_until(&player, PlaybackState::Playing, Duration::from_secs(2)));
+
+        player.seek(3.0);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            player.position() >= 3.0,
+            "se esperaba posición >= 3.0 tras seek(3.0), fue {}",
+            player.position()
+        );
+
+        player.stop();
     }
 }

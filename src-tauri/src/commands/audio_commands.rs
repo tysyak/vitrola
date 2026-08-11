@@ -25,9 +25,23 @@ pub fn stop_playback(state: State<AppState>) {
     state.audio.stop();
 }
 
+/// Salta a `seconds` dentro de la pista actual (no hace nada si no hay
+/// ninguna cargada).
+#[tauri::command]
+pub fn seek_playback(state: State<AppState>, seconds: f64) {
+    state.audio.seek(seconds);
+}
+
 #[tauri::command]
 pub fn get_playback_state(state: State<AppState>) -> PlaybackState {
     state.audio.state()
+}
+
+/// Segundos transcurridos desde el inicio de la pista actual, para pintar
+/// una barra de progreso real.
+#[tauri::command]
+pub fn get_playback_position(state: State<AppState>) -> f64 {
+    state.audio.position()
 }
 
 /// Barras del visualizador de espectro (module 5), pensadas para que el

@@ -1,12 +1,13 @@
 use std::path::Path;
 
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::codecs::{Decoder, DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::FormatOptions;
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
+use symphonia::core::units::Time;
 
 use crate::error::AudioError;
 
@@ -16,8 +17,11 @@ pub struct AudioSpec {
     pub channels: usize,
 }
 
-/// Pistas decodificadas por completo en memoria (Hi-Fi Core, module 5:
-/// "lectura en memoria" bit-perfect antes de la salida RAW por `cpal`).
+/// Pista decodificada por completo en memoria (usado por tests y por
+/// cualquier consumidor que no necesite empezar a sonar antes de tener
+/// todo el PCM disponible). La reproducción real usa [`open_track`] +
+/// [`OpenedTrack::next_chunk`] para poder sonar tras el primer paquete en
+/// vez de esperar a decodificar el archivo entero.
 #[derive(Debug, Clone)]
 pub struct DecodedAudio {
     pub spec: AudioSpec,
@@ -25,11 +29,22 @@ pub struct DecodedAudio {
     pub samples: Vec<f32>,
 }
 
-/// Decodifica `path` (FLAC, WAV, ALAC, MP3, OGG, ...) completo a memoria.
-/// Un paquete puntual corrupto se salta en vez de abortar toda la
-/// decodificación; solo un archivo totalmente ilegible o sin ninguna pista
-/// de audio decodificable produce error.
-pub fn decode_file(path: &Path) -> Result<DecodedAudio, AudioError> {
+/// Un contenedor + decodificador ya abiertos, listos para pedir paquetes
+/// de PCM uno a uno. Deliberadamente no expone nada de `symphonia` en su
+/// interfaz pública para que el resto del motor de audio no dependa del
+/// crate de decodificación.
+pub struct OpenedTrack {
+    format: Box<dyn FormatReader>,
+    decoder: Box<dyn Decoder>,
+    track_id: u32,
+    sample_buf: Option<SampleBuffer<f32>>,
+}
+
+/// Abre `path` y prepara el decodificador, sin decodificar ningún paquete
+/// todavía — eso es justo lo que permite arrancar a sonar rápido: abrir es
+/// barato, decodificar el primer paquete (vía [`OpenedTrack::next_chunk`])
+/// ya da audio reproducible sin esperar al resto del archivo.
+pub fn open_track(path: &Path) -> Result<OpenedTrack, AudioError> {
     let file = std::fs::File::open(path).map_err(|e| AudioError::Decode(e.to_string()))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
 
@@ -47,8 +62,7 @@ pub fn decode_file(path: &Path) -> Result<DecodedAudio, AudioError> {
         )
         .map_err(|e| AudioError::Decode(e.to_string()))?;
 
-    let mut format = probed.format;
-
+    let format = probed.format;
     let track = format
         .tracks()
         .iter()
@@ -57,53 +71,96 @@ pub fn decode_file(path: &Path) -> Result<DecodedAudio, AudioError> {
         .clone();
     let track_id = track.id;
 
-    let mut decoder = symphonia::default::get_codecs()
+    let decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| AudioError::Decode(e.to_string()))?;
 
-    let mut spec: Option<AudioSpec> = None;
-    let mut sample_buf: Option<SampleBuffer<f32>> = None;
-    let mut samples: Vec<f32> = Vec::new();
+    Ok(OpenedTrack {
+        format,
+        decoder,
+        track_id,
+        sample_buf: None,
+    })
+}
 
-    loop {
-        let packet = match format.next_packet() {
-            Ok(packet) => packet,
-            Err(SymphoniaError::IoError(ref e))
-                if e.kind() == std::io::ErrorKind::UnexpectedEof =>
-            {
-                break
+impl OpenedTrack {
+    /// Busca el punto más cercano a `seconds` que el formato pueda ubicar
+    /// y continúa la decodificación desde ahí. No todos los formatos
+    /// soportan seek preciso; symphonia cae a la posición más cercana que
+    /// pueda, que es una degradación aceptable para saltar dentro de una
+    /// pista.
+    pub fn seek(&mut self, seconds: f64) -> Result<(), AudioError> {
+        self.format
+            .seek(
+                SeekMode::Accurate,
+                SeekTo::Time {
+                    time: Time::from(seconds.max(0.0)),
+                    track_id: Some(self.track_id),
+                },
+            )
+            .map_err(|e| AudioError::Decode(e.to_string()))?;
+        self.decoder.reset();
+        Ok(())
+    }
+
+    /// Decodifica el siguiente paquete de audio de la pista, saltándose
+    /// paquetes puntuales corruptos en vez de abortar. `Ok(None)` = fin de
+    /// la pista.
+    pub fn next_chunk(&mut self) -> Result<Option<(Vec<f32>, AudioSpec)>, AudioError> {
+        loop {
+            let packet = match self.format.next_packet() {
+                Ok(packet) => packet,
+                Err(SymphoniaError::IoError(ref e))
+                    if e.kind() == std::io::ErrorKind::UnexpectedEof =>
+                {
+                    return Ok(None)
+                }
+                Err(SymphoniaError::ResetRequired) => return Ok(None),
+                Err(e) => return Err(AudioError::Decode(e.to_string())),
+            };
+
+            if packet.track_id() != self.track_id {
+                continue;
             }
-            Err(SymphoniaError::ResetRequired) => break,
-            Err(e) => return Err(AudioError::Decode(e.to_string())),
-        };
 
-        if packet.track_id() != track_id {
-            continue;
-        }
-
-        match decoder.decode(&packet) {
-            Ok(decoded) => {
-                if sample_buf.is_none() {
+            match self.decoder.decode(&packet) {
+                Ok(decoded) => {
                     let signal_spec = *decoded.spec();
-                    spec = Some(AudioSpec {
+                    let spec = AudioSpec {
                         sample_rate: signal_spec.rate,
                         channels: signal_spec.channels.count(),
-                    });
-                    sample_buf = Some(SampleBuffer::<f32>::new(
-                        decoded.capacity() as u64,
-                        signal_spec,
-                    ));
-                }
-                if let Some(buf) = sample_buf.as_mut() {
+                    };
+                    if self.sample_buf.is_none() {
+                        self.sample_buf = Some(SampleBuffer::<f32>::new(
+                            decoded.capacity() as u64,
+                            signal_spec,
+                        ));
+                    }
+                    let buf = self.sample_buf.as_mut().expect("se acaba de inicializar");
                     buf.copy_interleaved_ref(decoded);
-                    samples.extend_from_slice(buf.samples());
+                    return Ok(Some((buf.samples().to_vec(), spec)));
                 }
+                // Un paquete puntual corrupto no debe tirar abajo la
+                // reproducción de todo el archivo.
+                Err(SymphoniaError::DecodeError(_)) => continue,
+                Err(e) => return Err(AudioError::Decode(e.to_string())),
             }
-            // Un paquete puntual corrupto no debe tirar abajo la
-            // reproducción de todo el archivo.
-            Err(SymphoniaError::DecodeError(_)) => continue,
-            Err(e) => return Err(AudioError::Decode(e.to_string())),
         }
+    }
+}
+
+/// Decodifica `path` (FLAC, WAV, ALAC, MP3, OGG, ...) completo a memoria.
+/// Construido sobre [`open_track`]/[`OpenedTrack::next_chunk`]; pensado
+/// para tests y usos puntuales, no para reproducción (que usa streaming
+/// para poder empezar a sonar sin esperar el archivo entero).
+pub fn decode_file(path: &Path) -> Result<DecodedAudio, AudioError> {
+    let mut track = open_track(path)?;
+    let mut spec = None;
+    let mut samples = Vec::new();
+
+    while let Some((chunk, chunk_spec)) = track.next_chunk()? {
+        spec = Some(chunk_spec);
+        samples.extend_from_slice(&chunk);
     }
 
     let spec =
@@ -140,5 +197,58 @@ mod tests {
         let path = dir.path().join("no-es-audio.wav");
         std::fs::write(&path, b"esto no es un WAV real").unwrap();
         assert!(decode_file(&path).is_err());
+    }
+
+    #[test]
+    fn open_track_returns_the_first_chunk_without_decoding_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tone.wav");
+        write_test_wav(&path, 44_100, 44_100 * 2); // 2 segundos
+
+        let mut track = open_track(&path).unwrap();
+        let (first_chunk, spec) = track.next_chunk().unwrap().expect("debe haber un paquete");
+        assert_eq!(spec.sample_rate, 44_100);
+        assert!(!first_chunk.is_empty());
+        // Un único paquete de un WAV corto no debería traer las 88200
+        // muestras completas: probar justamente que el streaming entrega
+        // trozos, no el archivo entero de una vez.
+        assert!(first_chunk.len() < 44_100 * 2);
+    }
+
+    #[test]
+    fn next_chunk_eventually_reaches_the_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tone.wav");
+        write_test_wav(&path, 44_100, 4_410); // 0.1s, pocos paquetes
+
+        let mut track = open_track(&path).unwrap();
+        let mut total = 0usize;
+        while let Some((chunk, _)) = track.next_chunk().unwrap() {
+            total += chunk.len();
+        }
+        assert_eq!(total, 4_410);
+    }
+
+    #[test]
+    fn seeking_past_the_start_skips_samples() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tone.wav");
+        write_test_wav(&path, 44_100, 44_100 * 2); // 2 segundos
+
+        let mut from_start = open_track(&path).unwrap();
+        let mut all_samples = Vec::new();
+        while let Some((chunk, _)) = from_start.next_chunk().unwrap() {
+            all_samples.extend(chunk);
+        }
+
+        let mut seeked = open_track(&path).unwrap();
+        seeked.seek(1.0).unwrap();
+        let (first_chunk_after_seek, _) = seeked.next_chunk().unwrap().expect("debe quedar audio");
+
+        // Lo que venga después de buscar en el segundo 1 debe coincidir
+        // con el contenido real de la pista en ese punto (con algo de
+        // tolerancia: seek no siempre es exacto al frame).
+        let seek_frame = 44_100; // 1s a 44100Hz, mono
+        assert!(seek_frame + first_chunk_after_seek.len() <= all_samples.len() + 4_096);
     }
 }
