@@ -1,0 +1,148 @@
+# Empaquetado reproducible (módulo 7)
+
+Genera los tres instalables de Furina (`.deb`, `.rpm`, `.pkg.tar.zst`) dentro
+de contenedores aislados, sin tocar herramientas del sistema del
+desarrollador. No forma parte del loop de desarrollo normal
+(`npm run tauri dev`): es responsabilidad de quien corte una release.
+
+Funciona con **Podman** (el motor recomendado en este proyecto, ver
+`CLAUDE.md`) o con **Docker**, indistintamente.
+
+## Requisitos previos
+
+- Podman o Docker instalado.
+  - Podman: no requiere `sudo`, corre rootless por defecto.
+  - Docker: en la mayoría de distros necesitas `sudo` o que tu usuario esté
+    en el grupo `docker` (`sudo usermod -aG docker $USER`, luego reiniciar
+    sesión).
+- Espacio en disco libre: cada imagen intermedia pesa ~5-6 GB (toolchain +
+  dependencias del sistema + Rust compilado en modo release). Ten al menos
+  20 GB libres para los tres targets.
+- Estar parado en la raíz del repo (o dejar que el script se mueva ahí
+  solo, ya lo hace).
+
+## Uso rápido (el script)
+
+```bash
+./packaging/build.sh arch      # solo el paquete de Arch
+./packaging/build.sh debian    # solo el .deb
+./packaging/build.sh fedora    # solo el .rpm
+./packaging/build.sh all       # los tres (por defecto si no pasas target)
+```
+
+El script:
+
+1. Detecta automáticamente si tienes `podman` o `docker` en el `PATH`
+   (prioriza `podman`).
+2. Construye la imagen de esa distro (`<engine> build -f packaging/<distro>/Containerfile -t furina-build-<distro> .`).
+3. Corre un contenedor de esa imagen montando `dist/<distro>/` como
+   `/output` dentro del contenedor; el `CMD` de cada `Containerfile` copia
+   ahí el paquete recién construido.
+
+Resultado final:
+
+```
+dist/
+├── arch/    furina-0.1.0-1-x86_64.pkg.tar.zst (+ furina-debug-...)
+├── debian/  furina_0.1.0_amd64.deb
+└── fedora/  furina-0.1.0-1.x86_64.rpm
+```
+
+### Forzar el motor de contenedores
+
+Si tienes ambos instalados y quieres forzar uno en particular:
+
+```bash
+CONTAINER_ENGINE=docker ./packaging/build.sh all
+CONTAINER_ENGINE=podman ./packaging/build.sh all
+```
+
+## Paso a paso manual — Podman
+
+Si prefieres no usar el script (por ejemplo para depurar un build que
+falló), estos son los comandos equivalentes. Ejemplo con Debian; para
+Fedora/Arch cambia `debian` por `fedora`/`arch` en las rutas y nombres.
+
+```bash
+# 1. Párate en la raíz del repo
+cd /ruta/a/furina
+
+# 2. Construye la imagen (compila el binario + empaqueta el bundle DENTRO
+#    de la imagen; puede tardar varios minutos la primera vez)
+podman build -f packaging/debian/Containerfile -t furina-build-debian .
+
+# 3. Crea el directorio de salida en el host
+mkdir -p dist/debian
+
+# 4. Corre un contenedor de esa imagen, montando dist/debian como /output.
+#    El CMD del Containerfile copia el .deb ahí y el contenedor termina.
+podman run --rm -v "$(pwd)/dist/debian:/output:Z" furina-build-debian
+
+# 5. Verifica el resultado
+ls -la dist/debian/
+```
+
+Notas:
+- El sufijo `:Z` en el `-v` le pide a Podman relabelear el directorio para
+  SELinux; en sistemas sin SELinux es un no-op inofensivo.
+- Como Podman rootless remapea UIDs, si alguna vez necesitas borrar a mano
+  archivos que quedaron con un owner "raro" dentro de un volumen montado,
+  usa `podman unshare rm -rf <ruta>` en vez de `rm -rf` directo — actúas
+  dentro del mismo namespace de usuario que usan los contenedores.
+
+## Paso a paso manual — Docker
+
+Los mismos cinco pasos, solo cambiando el binario (y probablemente
+anteponiendo `sudo` según cómo tengas configurado Docker):
+
+```bash
+cd /ruta/a/furina
+
+docker build -f packaging/debian/Containerfile -t furina-build-debian .
+
+mkdir -p dist/debian
+
+docker run --rm -v "$(pwd)/dist/debian:/output:Z" furina-build-debian
+
+ls -la dist/debian/
+```
+
+Diferencias a tener en cuenta con Docker:
+- Necesitas permisos de root (`sudo docker ...`) salvo que tu usuario esté
+  en el grupo `docker`.
+- El daemon de Docker corre como root real (no rootless como Podman por
+  defecto), así que los archivos que aparezcan en `dist/<distro>/` van a
+  quedar con el dueño de tu usuario normal igual, porque el `CMD` de cada
+  imagen corre `cp` como root *dentro* del contenedor hacia un volumen
+  bind-mount — Docker resuelve esto sin el remapeo de UIDs que tiene
+  Podman rootless, así que no debería requerir pasos extra de limpieza de
+  permisos.
+
+## Qué hace cada `Containerfile`
+
+| Distro  | Base                  | Paquete generado      | Cómo compila                                  |
+|---------|-----------------------|------------------------|------------------------------------------------|
+| Debian  | `ubuntu:22.04`        | `.deb`                 | `npm run tauri build -- --bundles deb`         |
+| Fedora  | `fedora:latest`       | `.rpm`                 | `npm run tauri build -- --bundles rpm`         |
+| Arch    | `archlinux:base-devel`| `.pkg.tar.zst`         | `makepkg -s` (usa `packaging/arch/PKGBUILD`)   |
+
+Todos comparten el mismo mecanismo de salida: el paquete queda dentro de
+la imagen al terminar el `build`, y el `CMD` (que corre al hacer `run`)
+lo copia a `/output`, que es donde `build.sh` (o tus comandos manuales)
+montan `dist/<distro>/` del host.
+
+## Solución de problemas
+
+- **"no space left on device" / el build tarda muchísimo copiando
+  archivos**: revisa que exista `.containerignore` en la raíz del repo —
+  sin él, `COPY . .` copia `target/` y `node_modules/` del host al
+  contexto de build, que pueden pesar decenas de GB.
+- **Error de linkeo con símbolos de `sqlite3` (solo en Arch)**: el
+  `PKGBUILD` ya tiene `options=('!buildflags')` para evitar que los
+  `CFLAGS`/`LDFLAGS` de hardening de `makepkg` rompan el link estático de
+  `libsqlite3-sys` (feature `bundled`). Si lo tocas, no lo quites.
+- **`cp: Permission denied` al extraer el paquete de Arch**: el
+  `Containerfile` de Arch vuelve a `USER root` antes del `CMD` final
+  porque `makepkg` corre como el usuario `builder`, que no puede escribir
+  en el bind-mount de `/output`. Si agregas pasos nuevos después de
+  `makepkg`, recuerda mantener ese `USER root`.

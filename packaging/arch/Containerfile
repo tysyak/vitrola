@@ -16,3 +16,11 @@ COPY --chown=builder:builder . .
 # makepkg se niega a correr como root.
 USER builder
 RUN cd packaging/arch && makepkg -s --noconfirm
+
+# El .pkg.tar.zst queda en packaging/arch/ dentro de la imagen; `podman run
+# -v host:/output` + este CMD lo copian afuera al arrancar el contenedor
+# (build.sh). Un bind-mount directo sobre esa ruta la taparía antes de que
+# existiera nada que copiar.
+# Vuelve a root: el bind-mount de /output no es escribible por `builder`.
+USER root
+CMD ["bash", "-c", "cp /build/packaging/arch/*.pkg.tar.zst /output/"]

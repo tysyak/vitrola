@@ -7,27 +7,41 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
+# Motor de contenedores: podman por defecto (ver CLAUDE.md, módulo 7).
+# Se puede forzar con `CONTAINER_ENGINE=docker ./packaging/build.sh` o cae
+# a docker automáticamente si no hay podman instalado.
+if [ -n "${CONTAINER_ENGINE:-}" ]; then
+  ENGINE="$CONTAINER_ENGINE"
+elif command -v podman >/dev/null 2>&1; then
+  ENGINE="podman"
+elif command -v docker >/dev/null 2>&1; then
+  ENGINE="docker"
+else
+  echo "error: no se encontró 'podman' ni 'docker' en el PATH" >&2
+  exit 1
+fi
+
 target="${1:-all}"
 
 build_arch() {
-  echo "==> Construyendo paquete Arch (.pkg.tar.zst)"
-  podman build -f packaging/arch/Containerfile -t furina-build-arch .
+  echo "==> Construyendo paquete Arch (.pkg.tar.zst) [$ENGINE]"
+  "$ENGINE" build -f packaging/arch/Containerfile -t furina-build-arch .
   mkdir -p dist/arch
-  podman run --rm -v "$REPO_ROOT/dist/arch:/build/packaging/arch:Z" furina-build-arch
+  "$ENGINE" run --rm -v "$REPO_ROOT/dist/arch:/output:Z" furina-build-arch
 }
 
 build_debian() {
-  echo "==> Construyendo paquete Debian/Ubuntu (.deb)"
-  podman build -f packaging/debian/Containerfile -t furina-build-debian .
+  echo "==> Construyendo paquete Debian/Ubuntu (.deb) [$ENGINE]"
+  "$ENGINE" build -f packaging/debian/Containerfile -t furina-build-debian .
   mkdir -p dist/debian
-  podman run --rm -v "$REPO_ROOT/dist/debian:/build/src-tauri/target/release/bundle/deb:Z" furina-build-debian
+  "$ENGINE" run --rm -v "$REPO_ROOT/dist/debian:/output:Z" furina-build-debian
 }
 
 build_fedora() {
-  echo "==> Construyendo paquete Fedora (.rpm)"
-  podman build -f packaging/fedora/Containerfile -t furina-build-fedora .
+  echo "==> Construyendo paquete Fedora (.rpm) [$ENGINE]"
+  "$ENGINE" build -f packaging/fedora/Containerfile -t furina-build-fedora .
   mkdir -p dist/fedora
-  podman run --rm -v "$REPO_ROOT/dist/fedora:/build/src-tauri/target/release/bundle/rpm:Z" furina-build-fedora
+  "$ENGINE" run --rm -v "$REPO_ROOT/dist/fedora:/output:Z" furina-build-fedora
 }
 
 case "$target" in

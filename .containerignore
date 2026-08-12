@@ -1,0 +1,13 @@
+# Excluye del contexto de build de Podman lo que no hace falta dentro del
+# contenedor (cada imagen instala sus propias deps e instala/compila desde
+# cero) — sin esto, `COPY . .` copia también target/ (binarios de host,
+# GBs) y node_modules/ del host, infla el contexto y puede agotar disco.
+.git
+target/
+node_modules/
+dist/
+dist-ssr/
+src-tauri/gen/schemas
+*.db
+*.db-wal
+*.db-shm

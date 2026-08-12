@@ -17,4 +17,8 @@ COPY . .
 
 RUN npm ci && npm run tauri build -- --bundles rpm
 
-# El .rpm resultante queda en src-tauri/target/release/bundle/rpm/
+# El .rpm queda en src-tauri/target/release/bundle/rpm/ dentro de la imagen;
+# `podman run -v host:/output` + este CMD lo copian afuera al arrancar el
+# contenedor (build.sh). Un bind-mount directo sobre esa ruta la taparía
+# antes de que existiera nada que copiar.
+CMD ["bash", "-c", "cp /build/src-tauri/target/release/bundle/rpm/*.rpm /output/"]

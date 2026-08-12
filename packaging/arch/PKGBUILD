@@ -12,10 +12,18 @@ makedepends=('rust' 'nodejs' 'npm')
 # Sin source=(): este PKGBUILD se corre desde dentro del propio checkout
 # del repo (vía packaging/Containerfile + makepkg), no descarga nada.
 
+# Los CFLAGS/LDFLAGS de hardening que makepkg inyecta por defecto están
+# pensados para C/C++, no para el linker que arma rustc. Al filtrarse al
+# link final rompen la propagación del "-l static=sqlite3" de
+# libsqlite3-sys (feature "bundled"), dejando símbolos de sqlite3 sin
+# resolver. Es el mismo motivo por el que la mayoría de paquetes Rust en
+# el repositorio oficial de Arch desactivan buildflags.
+options=('!buildflags')
+
 build() {
   cd "$startdir/../.."
   npm ci
-  npm run tauri build -- --bundles none
+  npm run tauri build -- --no-bundle
 }
 
 package() {
