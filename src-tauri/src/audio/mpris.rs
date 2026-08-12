@@ -17,8 +17,8 @@ use tauri::{AppHandle, Emitter};
 
 use super::player::{AudioPlayer, PlaybackState, TrackMetadata};
 
-const BUS_NAME_SUFFIX: &str = "furina";
-const MPRIS_COMMAND_EVENT: &str = "furina://mpris-command";
+const BUS_NAME_SUFFIX: &str = "vitrola";
+const MPRIS_COMMAND_EVENT: &str = "vitrola://mpris-command";
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Arranca el servicio MPRIS en un hilo dedicado. No devuelve nada
@@ -61,7 +61,7 @@ fn metadata_of(meta: &Option<TrackMetadata>) -> Metadata {
         return Metadata::new();
     };
 
-    let track_id = TrackId::try_from(format!("/org/mpris/MediaPlayer2/furina/Track/{}", meta.track_id))
+    let track_id = TrackId::try_from(format!("/org/mpris/MediaPlayer2/vitrola/Track/{}", meta.track_id))
         .unwrap_or(TrackId::NO_TRACK);
 
     let mut builder = Metadata::builder().trackid(track_id).title(meta.title.clone());
@@ -87,8 +87,8 @@ fn metadata_of(meta: &Option<TrackMetadata>) -> Metadata {
 
 async fn run(audio: AudioPlayer, app: AppHandle) -> mpris_server::zbus::Result<()> {
     let player = Player::builder(BUS_NAME_SUFFIX)
-        .identity("Furina")
-        .desktop_entry("furina")
+        .identity("Vitrola")
+        .desktop_entry("vitrola")
         .can_quit(false)
         .can_raise(false)
         .can_play(true)

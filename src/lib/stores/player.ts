@@ -187,7 +187,7 @@ export async function stopTrack() {
  * este evento; aquí se despacha a la misma lógica que usan los botones
  * de la propia UI.
  */
-listen<string>('furina://mpris-command', (event) => {
+listen<string>('vitrola://mpris-command', (event) => {
   if (event.payload === 'next') {
     void playNext()
   } else if (event.payload === 'previous') {

@@ -1,5 +1,5 @@
 [package]
-name = "furina"
+name = "vitrola"
 version = "0.1.0"
 description = "Sistema de Sincronización de Audio Hi-Fi y Gestor de Biblioteca"
 authors = ["Cristian Romero Andrade"]
@@ -11,7 +11,7 @@ rust-version = "1.85"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
-name = "furina_lib"
+name = "vitrola_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

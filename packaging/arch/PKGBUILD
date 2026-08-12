@@ -1,10 +1,10 @@
 # Maintainer: Cristian Romero Andrade
-pkgname=furina
+pkgname=vitrola
 pkgver=0.1.0
 pkgrel=1
 pkgdesc="Sistema de Sincronización de Audio Hi-Fi y Gestor de Biblioteca"
 arch=('x86_64')
-url="https://github.com/furina-app/furina"
+url="https://github.com/vitrola-app/vitrola"
 license=('MIT')
 depends=('webkit2gtk-4.1' 'libmtp' 'gtk3' 'alsa-lib' 'ffmpeg')
 makedepends=('rust' 'nodejs' 'npm')
@@ -28,9 +28,9 @@ build() {
 
 package() {
   cd "$startdir/../.."
-  install -Dm755 "src-tauri/target/release/furina" "$pkgdir/usr/bin/furina"
+  install -Dm755 "src-tauri/target/release/vitrola" "$pkgdir/usr/bin/vitrola"
   install -Dm644 "src-tauri/icons/128x128.png" \
-    "$pkgdir/usr/share/icons/hicolor/128x128/apps/furina.png"
-  install -Dm644 "packaging/arch/furina.desktop" \
-    "$pkgdir/usr/share/applications/furina.desktop"
+    "$pkgdir/usr/share/icons/hicolor/128x128/apps/vitrola.png"
+  install -Dm644 "packaging/arch/vitrola.desktop" \
+    "$pkgdir/usr/share/applications/vitrola.desktop"
 }

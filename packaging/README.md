@@ -1,6 +1,6 @@
 # Empaquetado reproducible (módulo 7)
 
-Genera los tres instalables de Furina (`.deb`, `.rpm`, `.pkg.tar.zst`) dentro
+Genera los tres instalables de Vitrola (`.deb`, `.rpm`, `.pkg.tar.zst`) dentro
 de contenedores aislados, sin tocar herramientas del sistema del
 desarrollador. No forma parte del loop de desarrollo normal
 (`npm run tauri dev`): es responsabilidad de quien corte una release.
@@ -34,7 +34,7 @@ El script:
 
 1. Detecta automáticamente si tienes `podman` o `docker` en el `PATH`
    (prioriza `podman`).
-2. Construye la imagen de esa distro (`<engine> build -f packaging/<distro>/Containerfile -t furina-build-<distro> .`).
+2. Construye la imagen de esa distro (`<engine> build -f packaging/<distro>/Containerfile -t vitrola-build-<distro> .`).
 3. Corre un contenedor de esa imagen montando `dist/<distro>/` como
    `/output` dentro del contenedor; el `CMD` de cada `Containerfile` copia
    ahí el paquete recién construido.
@@ -43,9 +43,9 @@ Resultado final:
 
 ```
 dist/
-├── arch/    furina-0.1.0-1-x86_64.pkg.tar.zst (+ furina-debug-...)
-├── debian/  furina_0.1.0_amd64.deb
-└── fedora/  furina-0.1.0-1.x86_64.rpm
+├── arch/    vitrola-0.1.0-1-x86_64.pkg.tar.zst (+ vitrola-debug-...)
+├── debian/  vitrola_0.1.0_amd64.deb
+└── fedora/  vitrola-0.1.0-1.x86_64.rpm
 ```
 
 ### Forzar el motor de contenedores
@@ -65,18 +65,18 @@ Fedora/Arch cambia `debian` por `fedora`/`arch` en las rutas y nombres.
 
 ```bash
 # 1. Párate en la raíz del repo
-cd /ruta/a/furina
+cd /ruta/a/vitrola
 
 # 2. Construye la imagen (compila el binario + empaqueta el bundle DENTRO
 #    de la imagen; puede tardar varios minutos la primera vez)
-podman build -f packaging/debian/Containerfile -t furina-build-debian .
+podman build -f packaging/debian/Containerfile -t vitrola-build-debian .
 
 # 3. Crea el directorio de salida en el host
 mkdir -p dist/debian
 
 # 4. Corre un contenedor de esa imagen, montando dist/debian como /output.
 #    El CMD del Containerfile copia el .deb ahí y el contenedor termina.
-podman run --rm -v "$(pwd)/dist/debian:/output:Z" furina-build-debian
+podman run --rm -v "$(pwd)/dist/debian:/output:Z" vitrola-build-debian
 
 # 5. Verifica el resultado
 ls -la dist/debian/
@@ -96,13 +96,13 @@ Los mismos cinco pasos, solo cambiando el binario (y probablemente
 anteponiendo `sudo` según cómo tengas configurado Docker):
 
 ```bash
-cd /ruta/a/furina
+cd /ruta/a/vitrola
 
-docker build -f packaging/debian/Containerfile -t furina-build-debian .
+docker build -f packaging/debian/Containerfile -t vitrola-build-debian .
 
 mkdir -p dist/debian
 
-docker run --rm -v "$(pwd)/dist/debian:/output:Z" furina-build-debian
+docker run --rm -v "$(pwd)/dist/debian:/output:Z" vitrola-build-debian
 
 ls -la dist/debian/
 ```

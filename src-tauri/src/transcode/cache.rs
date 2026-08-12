@@ -5,14 +5,14 @@ use directories::ProjectDirs;
 use crate::error::TranscodeError;
 
 fn project_dirs() -> Result<ProjectDirs, TranscodeError> {
-    ProjectDirs::from("com", "furina", "Furina").ok_or_else(|| {
+    ProjectDirs::from("com", "vitrola", "Vitrola").ok_or_else(|| {
         TranscodeError::Io(std::io::Error::other(
             "no se pudo determinar el directorio de caché del usuario",
         ))
     })
 }
 
-/// `~/.cache/furina/transcode` (o el equivalente de la plataforma), creado
+/// `~/.cache/vitrola/transcode` (o el equivalente de la plataforma), creado
 /// si todavía no existe.
 pub fn cache_dir() -> Result<PathBuf, TranscodeError> {
     let dir = project_dirs()?.cache_dir().join("transcode");

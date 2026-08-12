@@ -20,15 +20,15 @@ const PROGRESS_THROTTLE: Duration = Duration::from_millis(100);
 /// bloqueo dedicado — normativa "la UI de Tauri jamás se bloquea" — y solo
 /// el batch insert final (rápido, una sola transacción) toma el lock de la
 /// conexión. El progreso (conteo total + archivo actual) se reporta vía
-/// el evento `furina://import-progress`, con throttling; los hitos de
-/// inicio/fin van por `furina://status` como códigos constantes.
+/// el evento `vitrola://import-progress`, con throttling; los hitos de
+/// inicio/fin van por `vitrola://status` como códigos constantes.
 #[tauri::command]
 pub async fn import_library(
     app: AppHandle,
     state: State<'_, AppState>,
     root_path: String,
 ) -> Result<usize, AppError> {
-    let _ = app.emit("furina://status", StatusCode::ImportStarted);
+    let _ = app.emit("vitrola://status", StatusCode::ImportStarted);
 
     let root = PathBuf::from(root_path);
     let progress_app = app.clone();
@@ -38,7 +38,7 @@ pub async fn import_library(
         importer::scan_library_with_progress(&root, move |progress| {
             let is_last = progress.total == 0 || progress.scanned >= progress.total;
             if is_last || last_emit.elapsed() >= PROGRESS_THROTTLE {
-                let _ = progress_app.emit("furina://import-progress", &progress);
+                let _ = progress_app.emit("vitrola://import-progress", &progress);
                 last_emit = Instant::now();
             }
         })
@@ -49,7 +49,7 @@ pub async fn import_library(
     let mut conn = state.db();
     let summary = importer::insert_scanned_tracks(&mut conn, &scanned)?;
 
-    let _ = app.emit("furina://status", StatusCode::ImportComplete);
+    let _ = app.emit("vitrola://status", StatusCode::ImportComplete);
     Ok(summary.tracks_scanned)
 }
 

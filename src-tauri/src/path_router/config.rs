@@ -131,9 +131,9 @@ mod tests {
 
     #[test]
     fn expand_tilde_resolves_home_relative_paths() {
-        let expanded = expand_tilde("~/Music/Furina");
+        let expanded = expand_tilde("~/Music/Vitrola");
         assert!(expanded.is_absolute());
-        assert!(expanded.ends_with("Music/Furina"));
+        assert!(expanded.ends_with("Music/Vitrola"));
     }
 
     #[test]

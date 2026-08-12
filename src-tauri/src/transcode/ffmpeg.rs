@@ -10,7 +10,7 @@ use super::cache::cache_path;
 
 /// Transcodifica `source` a `target_format` (con `target_bitrate` opcional
 /// en kbps) invocando `ffmpeg` de forma asíncrona. Usa la caché de
-/// `~/.cache/furina/transcode` para no repetir una conversión ya hecha, y
+/// `~/.cache/vitrola/transcode` para no repetir una conversión ya hecha, y
 /// reinyecta tags + portada del original en el resultado (Integridad de
 /// Tags, module 3) antes de devolver la ruta final.
 pub async fn transcode_track(

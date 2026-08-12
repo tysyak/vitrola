@@ -27,6 +27,6 @@ pub fn preview_sync_plan(
 /// bloquear la UI esperando algo que esta primera pasada no completa.
 #[tauri::command]
 pub fn sync_device(app: AppHandle, _device_id: i64) -> Result<(), AppError> {
-    let _ = app.emit("furina://status", StatusCode::SyncNotImplemented);
+    let _ = app.emit("vitrola://status", StatusCode::SyncNotImplemented);
     Err(SyncError::NotImplemented("sync_device").into())
 }

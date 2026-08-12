@@ -1344,40 +1344,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
 
 [[package]]
-name = "furina"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "chrono",
- "cpal",
- "directories",
- "governor",
- "lofty",
- "log",
- "mpris-server",
- "rayon",
- "reqwest",
- "rusb",
- "rusqlite",
- "rusqlite_migration",
- "rustfft",
- "serde",
- "serde_json",
- "symphonia",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-fs",
- "tauri-plugin-log",
- "tempfile",
- "thiserror 2.0.20",
- "tokio",
- "toml 1.1.4+spec-1.1.0",
- "url",
- "walkdir",
-]
-
-[[package]]
 name = "futures-channel"
 version = "0.3.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5495,6 +5461,40 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vitrola"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "chrono",
+ "cpal",
+ "directories",
+ "governor",
+ "lofty",
+ "log",
+ "mpris-server",
+ "rayon",
+ "reqwest",
+ "rusb",
+ "rusqlite",
+ "rusqlite_migration",
+ "rustfft",
+ "serde",
+ "serde_json",
+ "symphonia",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-fs",
+ "tauri-plugin-log",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
+ "toml 1.1.4+spec-1.1.0",
+ "url",
+ "walkdir",
+]
 
 [[package]]
 name = "vswhom"

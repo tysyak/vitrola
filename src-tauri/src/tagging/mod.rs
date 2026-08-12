@@ -8,9 +8,9 @@ pub mod musicbrainz;
 pub mod rate_limiter;
 
 pub(crate) const USER_AGENT: &str = concat!(
-    "Furina/",
+    "Vitrola/",
     env!("CARGO_PKG_VERSION"),
-    " (https://github.com/furina-app/furina)"
+    " (https://github.com/vitrola-app/vitrola)"
 );
 
 pub use cover_art_archive::CoverArtArchiveClient;

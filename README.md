@@ -1,4 +1,4 @@
-# Furina
+# Vitrola
 
 Sistema de escritorio de alto rendimiento para gestión de bibliotecas musicales, decodificación Hi-Fi (bit-perfect) y sincronización bidireccional con Android.
 
@@ -32,7 +32,7 @@ Esta primera pasada del scaffold implementa de forma **real y funcional** todo l
 | 4. Gestión de Estado (DB) / 11. Migraciones | ✅ Real — `rusqlite_migration`, PRAGMAs por conexión |
 | 5. Motor de Audio (Hi-Fi Core) | ✅ Real — `symphonia` + `cpal`, hilo dedicado |
 | 6. Edición de Metadatos (Tagging API) | ✅ Real — `lofty` + MusicBrainz/Cover Art Archive (rate limit 1 req/s) |
-| 3. Transcodificación | ✅ Real — invocación async de `ffmpeg` + caché en `~/.cache/furina` |
+| 3. Transcodificación | ✅ Real — invocación async de `ffmpeg` + caché en `~/.cache/vitrola` |
 | 8. Auto-Descubrimiento (Library Importer) | ✅ Real — escaneo, fallback a carpetas, blake3, batch insert |
 | 9. Motor de Plantillas y Rutas | ✅ Real — `config.toml`, saneamiento por segmento |
 | 10. i18n | ✅ Real — español por defecto, `svelte-i18n`, backend nunca envía strings localizados |

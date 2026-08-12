@@ -447,8 +447,8 @@ mod tests {
     #[test]
     fn get_or_create_artist_is_idempotent() {
         let conn = open_in_memory().unwrap();
-        let id1 = get_or_create_artist(&conn, "Furina").unwrap();
-        let id2 = get_or_create_artist(&conn, "Furina").unwrap();
+        let id1 = get_or_create_artist(&conn, "Vitrola").unwrap();
+        let id2 = get_or_create_artist(&conn, "Vitrola").unwrap();
         assert_eq!(id1, id2);
         assert_eq!(list_artists(&conn).unwrap().len(), 1);
     }

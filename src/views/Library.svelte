@@ -34,7 +34,7 @@
     // Escuchar el progreso ANTES de disparar la importación: el escaneo
     // corre en un hilo aparte y puede emitir el primer evento casi de
     // inmediato en bibliotecas grandes.
-    unlisten = await listen<ScanProgress>('furina://import-progress', (event) => {
+    unlisten = await listen<ScanProgress>('vitrola://import-progress', (event) => {
       progress = event.payload
     })
 

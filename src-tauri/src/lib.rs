@@ -33,7 +33,7 @@ pub fn run() {
 
       let data_dir = app.path().app_data_dir()?;
       std::fs::create_dir_all(&data_dir)?;
-      let conn = db::open(data_dir.join("furina.db"))?;
+      let conn = db::open(data_dir.join("vitrola.db"))?;
 
       let config_path = app.path().app_config_dir()?.join("config.toml");
       let config = AppConfig::load_or_create(&config_path)?;

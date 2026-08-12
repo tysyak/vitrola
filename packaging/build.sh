@@ -25,23 +25,23 @@ target="${1:-all}"
 
 build_arch() {
   echo "==> Construyendo paquete Arch (.pkg.tar.zst) [$ENGINE]"
-  "$ENGINE" build -f packaging/arch/Containerfile -t furina-build-arch .
+  "$ENGINE" build -f packaging/arch/Containerfile -t vitrola-build-arch .
   mkdir -p dist/arch
-  "$ENGINE" run --rm -v "$REPO_ROOT/dist/arch:/output:Z" furina-build-arch
+  "$ENGINE" run --rm -v "$REPO_ROOT/dist/arch:/output:Z" vitrola-build-arch
 }
 
 build_debian() {
   echo "==> Construyendo paquete Debian/Ubuntu (.deb) [$ENGINE]"
-  "$ENGINE" build -f packaging/debian/Containerfile -t furina-build-debian .
+  "$ENGINE" build -f packaging/debian/Containerfile -t vitrola-build-debian .
   mkdir -p dist/debian
-  "$ENGINE" run --rm -v "$REPO_ROOT/dist/debian:/output:Z" furina-build-debian
+  "$ENGINE" run --rm -v "$REPO_ROOT/dist/debian:/output:Z" vitrola-build-debian
 }
 
 build_fedora() {
   echo "==> Construyendo paquete Fedora (.rpm) [$ENGINE]"
-  "$ENGINE" build -f packaging/fedora/Containerfile -t furina-build-fedora .
+  "$ENGINE" build -f packaging/fedora/Containerfile -t vitrola-build-fedora .
   mkdir -p dist/fedora
-  "$ENGINE" run --rm -v "$REPO_ROOT/dist/fedora:/output:Z" furina-build-fedora
+  "$ENGINE" run --rm -v "$REPO_ROOT/dist/fedora:/output:Z" vitrola-build-fedora
 }
 
 case "$target" in

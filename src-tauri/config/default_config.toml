@@ -1,5 +1,5 @@
 [paths]
-download_base_path = "~/Music/Furina"
+download_base_path = "~/Music/Vitrola"
 path_binary_ffmpeg = "ffmpeg"
 
 [templates]
