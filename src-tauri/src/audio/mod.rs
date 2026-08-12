@@ -3,10 +3,11 @@
 //! `cpal`, orquestadas desde un hilo dedicado controlado por `mpsc`.
 
 pub mod decoder;
+pub mod mpris;
 pub mod output;
 pub mod player;
 pub mod spectrum;
 
 pub use decoder::{decode_file, AudioSpec, DecodedAudio};
-pub use player::{AudioPlayer, PlaybackState};
+pub use player::{AudioPlayer, PlaybackState, TrackMetadata};
 pub use spectrum::BAR_COUNT;

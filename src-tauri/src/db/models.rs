@@ -21,6 +21,9 @@ pub struct Album {
     pub cover_art_path: Option<String>,
 }
 
+/// A diferencia de [`NewTrack`], esta forma incluye artista/álbum/carátula
+/// ya resueltos vía JOIN — pensada para lectura (listar biblioteca,
+/// mostrar en la UI, alimentar metadatos de MPRIS), no para insertar.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     pub id: i64,
@@ -32,6 +35,9 @@ pub struct Track {
     pub genre_id: Option<i64>,
     pub track_number: Option<i32>,
     pub duration_seconds: Option<i32>,
+    pub artist_name: Option<String>,
+    pub album_title: Option<String>,
+    pub cover_art_path: Option<String>,
 }
 
 /// Datos de una pista todavía sin `id`, tal como los produce el Library

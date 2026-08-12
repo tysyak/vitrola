@@ -14,6 +14,8 @@
     "tracks_imported": "{count} pistas importadas",
     "scan_progress": "Añadiendo: {file} ({scanned}/{total})",
     "column_title": "Título",
+    "column_artist": "Artista",
+    "column_album": "Álbum",
     "column_format": "Formato",
     "column_duration": "Duración"
   },

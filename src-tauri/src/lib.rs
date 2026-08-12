@@ -40,6 +40,13 @@ pub fn run() {
 
       app.manage(AppState::new(conn, config)?);
 
+      // Servicio MPRIS (D-Bus): expone lo que está sonando al widget de
+      // medios del escritorio/playerctl/teclas multimedia. Corre en su
+      // propio hilo (ver audio::mpris) y nunca bloquea el arranque de la
+      // app si el bus de sesión no está disponible.
+      let audio = app.state::<AppState>().audio.clone();
+      audio::mpris::spawn(audio, app.handle().clone());
+
       Ok(())
     })
     .invoke_handler(tauri::generate_handler![

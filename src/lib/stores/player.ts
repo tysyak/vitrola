@@ -1,3 +1,4 @@
+import { listen } from '@tauri-apps/api/event'
 import { get, writable } from 'svelte/store'
 import {
   getAudioSpectrum,
@@ -41,6 +42,15 @@ function stopPolling() {
 function startPolling() {
   if (rafHandle !== null) return
 
+  // `play()` es fire-and-forget: cuando arranca el sondeo, el backend
+  // puede seguir reportando el `Stopped` inicial (todavía no procesó el
+  // comando Play) durante uno o varios frames. Sin esta bandera, ese
+  // primer "Stopped" se confundiría con "la pista ya terminó" y borraría
+  // currentTrack/avanzaría la cola antes de que la pista llegara a sonar
+  // — solo se trata un `Stopped` como fin real después de haber visto al
+  // menos un estado distinto de `Stopped` (Loading/Playing/Paused).
+  let sawNonStopped = false
+
   const tick = async () => {
     try {
       const [state, bars, pos] = await Promise.all([
@@ -52,7 +62,9 @@ function startPolling() {
       spectrum.set(bars)
       position.set(pos)
 
-      if (state === 'Stopped') {
+      if (state !== 'Stopped') {
+        sawNonStopped = true
+      } else if (sawNonStopped) {
         stopPolling()
         const wasManual = manualStop
         manualStop = false
@@ -84,7 +96,7 @@ async function playInternal(track: Track) {
   playbackState.set('Loading')
   position.set(0)
   startPolling()
-  await apiPlayTrack(track.file_path)
+  await apiPlayTrack(track)
 }
 
 /** Reemplaza la cola por `tracks` y arranca en `startIndex`. */
@@ -135,3 +147,21 @@ export async function stopTrack() {
   currentTrack.set(null)
   stopPolling()
 }
+
+/**
+ * Siguiente/Anterior de MPRIS (teclas multimedia, widget de medios del
+ * escritorio, playerctl) no pueden resolverse en el backend: la cola de
+ * reproducción vive en el frontend. El backend reenvía la pulsación como
+ * este evento; aquí se despacha a la misma lógica que usan los botones
+ * de la propia UI.
+ */
+listen<string>('furina://mpris-command', (event) => {
+  if (event.payload === 'next') {
+    void playNext()
+  } else if (event.payload === 'previous') {
+    void playPrevious()
+  }
+}).catch(() => {
+  // Backend no disponible (p. ej. `vite` suelto sin Tauri): no hay MPRIS
+  // que escuchar en ese caso.
+})

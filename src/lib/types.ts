@@ -21,6 +21,10 @@ export interface Track {
   genre_id: number | null
   track_number: number | null
   duration_seconds: number | null
+  /** Resueltos vía JOIN en el backend (ver db::queries::list_tracks). */
+  artist_name: string | null
+  album_title: string | null
+  cover_art_path: string | null
 }
 
 export interface Device {

@@ -32,6 +32,21 @@ enum PlaybackCommand {
     Seek(f64),
 }
 
+/// Metadatos de la pista actual, informativos únicamente: el motor de
+/// audio los guarda tal cual y los expone vía [`AudioPlayer::metadata`],
+/// pero no los usa para decodificar/reproducir nada. Pensados sobre todo
+/// para alimentar el servicio MPRIS (título/artista/álbum/carátula en el
+/// widget de medios del escritorio).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TrackMetadata {
+    pub track_id: i64,
+    pub title: String,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub art_path: Option<PathBuf>,
+    pub duration_seconds: Option<u32>,
+}
+
 /// Mensaje del hilo de decodificación hacia el callback de audio. Un solo
 /// tipo de mensaje basta: el fin de la pista se detecta cuando el canal se
 /// desconecta (el hilo de decodificación suelta `tx` al terminar su bucle),
@@ -50,11 +65,13 @@ enum DecodeMsg {
 /// el resto mientras ya está sonando — decodificar el archivo completo
 /// antes de reproducir (el diseño anterior) tardaba varios segundos en
 /// pistas largas sin dar ninguna señal a la UI.
+#[derive(Clone)]
 pub struct AudioPlayer {
     tx: mpsc::Sender<PlaybackCommand>,
     state: Arc<Mutex<PlaybackState>>,
     spectrum: Arc<Mutex<Vec<f32>>>,
     position: Arc<Mutex<f64>>,
+    metadata: Arc<Mutex<Option<TrackMetadata>>>,
 }
 
 impl AudioPlayer {
@@ -63,20 +80,39 @@ impl AudioPlayer {
         let state = Arc::new(Mutex::new(PlaybackState::Stopped));
         let spectrum = Arc::new(Mutex::new(Vec::new()));
         let position = Arc::new(Mutex::new(0.0));
+        let metadata = Arc::new(Mutex::new(None));
         let state_for_thread = Arc::clone(&state);
         let spectrum_for_thread = Arc::clone(&spectrum);
         let position_for_thread = Arc::clone(&position);
+        let metadata_for_thread = Arc::clone(&metadata);
 
-        std::thread::spawn(move || run(rx, state_for_thread, spectrum_for_thread, position_for_thread));
+        std::thread::spawn(move || {
+            run(
+                rx,
+                state_for_thread,
+                spectrum_for_thread,
+                position_for_thread,
+                metadata_for_thread,
+            )
+        });
 
-        Self { tx, state, spectrum, position }
+        Self {
+            tx,
+            state,
+            spectrum,
+            position,
+            metadata,
+        }
     }
 
     /// Encola la reproducción de `path`. Es "fire and forget": si falla la
     /// decodificación o no hay dispositivo de salida, el hilo de audio deja
     /// el estado en `Stopped` — el llamador debe consultar [`Self::state`]
-    /// en vez de esperar un `Result` síncrono de esta llamada.
-    pub fn play(&self, path: PathBuf) {
+    /// en vez de esperar un `Result` síncrono de esta llamada. `metadata`
+    /// no afecta la decodificación: solo queda disponible vía
+    /// [`Self::metadata`] (usado por el servicio MPRIS).
+    pub fn play(&self, path: PathBuf, metadata: TrackMetadata) {
+        *self.metadata.lock().unwrap_or_else(|p| p.into_inner()) = Some(metadata);
         let _ = self.tx.send(PlaybackCommand::Play(path));
     }
 
@@ -89,6 +125,7 @@ impl AudioPlayer {
     }
 
     pub fn stop(&self) {
+        *self.metadata.lock().unwrap_or_else(|p| p.into_inner()) = None;
         let _ = self.tx.send(PlaybackCommand::Stop);
     }
 
@@ -105,6 +142,13 @@ impl AudioPlayer {
     /// Segundos transcurridos desde el inicio de la pista actual.
     pub fn position(&self) -> f64 {
         *self.position.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Metadatos de la pista actual (ver [`TrackMetadata`]), o `None` si no
+    /// hay ninguna cargada. El hilo de control también los limpia solo
+    /// cuando una pista termina por sí misma (ver `run`).
+    pub fn metadata(&self) -> Option<TrackMetadata> {
+        self.metadata.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     /// Últimas `BAR_COUNT` magnitudes calculadas por el analizador de
@@ -126,6 +170,10 @@ fn set_state(state: &Mutex<PlaybackState>, value: PlaybackState) {
 
 fn clear_spectrum(spectrum: &Mutex<Vec<f32>>) {
     spectrum.lock().unwrap_or_else(|p| p.into_inner()).clear();
+}
+
+fn clear_metadata(metadata: &Mutex<Option<TrackMetadata>>) {
+    *metadata.lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
 /// Buffer intermedio entre el hilo de decodificación y el callback de
@@ -283,6 +331,7 @@ fn run(
     state: Arc<Mutex<PlaybackState>>,
     spectrum: Arc<Mutex<Vec<f32>>>,
     position: Arc<Mutex<f64>>,
+    metadata: Arc<Mutex<Option<TrackMetadata>>>,
 ) {
     // El `cpal::Stream` activo vive en esta variable local al hilo: nunca
     // cruza a otro hilo, así que no importa que no sea `Send` en algunos
@@ -320,6 +369,7 @@ fn run(
                     Err(err) => {
                         log::warn!("no se pudo iniciar la reproducción de {}: {err}", path.display());
                         current_path = None;
+                        clear_metadata(&metadata);
                         set_state(&state, PlaybackState::Stopped);
                     }
                 }
@@ -340,6 +390,7 @@ fn run(
                 current_stream = None;
                 current_path = None;
                 clear_spectrum(&spectrum);
+                clear_metadata(&metadata);
                 set_state(&state, PlaybackState::Stopped);
             }
             Ok(PlaybackCommand::Seek(seconds)) => {
@@ -361,6 +412,7 @@ fn run(
                         Err(err) => {
                             log::warn!("no se pudo buscar en {}: {err}", path.display());
                             current_path = None;
+                            clear_metadata(&metadata);
                             set_state(&state, PlaybackState::Stopped);
                         }
                     }
@@ -371,6 +423,7 @@ fn run(
                     current_stream = None;
                     current_path = None;
                     clear_spectrum(&spectrum);
+                    clear_metadata(&metadata);
                     set_state(&state, PlaybackState::Stopped);
                 }
             }
@@ -426,8 +479,71 @@ mod tests {
     #[test]
     fn playing_a_missing_file_leaves_state_stopped() {
         let player = AudioPlayer::spawn();
-        player.play(PathBuf::from("/no/existe/track.flac"));
+        player.play(PathBuf::from("/no/existe/track.flac"), TrackMetadata::default());
         assert!(wait_until(&player, PlaybackState::Stopped, Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn spawn_starts_with_no_metadata() {
+        let player = AudioPlayer::spawn();
+        assert_eq!(player.metadata(), None);
+    }
+
+    #[test]
+    fn play_stores_metadata_immediately_even_before_decoding_starts() {
+        let player = AudioPlayer::spawn();
+        let metadata = TrackMetadata {
+            track_id: 42,
+            title: "Otro ladrillo en la pared".to_string(),
+            artist: Some("Pink Floyd".to_string()),
+            album: Some("The Wall".to_string()),
+            art_path: None,
+            duration_seconds: Some(200),
+        };
+        // `play()` deja el metadata disponible de inmediato (síncrono),
+        // sin esperar a que el hilo de audio llegue a abrir el archivo.
+        player.play(PathBuf::from("/no/existe/track.flac"), metadata.clone());
+        assert_eq!(player.metadata(), Some(metadata));
+    }
+
+    #[test]
+    fn a_failed_play_clears_metadata_once_stopped() {
+        let player = AudioPlayer::spawn();
+        player.play(
+            PathBuf::from("/no/existe/track.flac"),
+            TrackMetadata {
+                title: "No debería quedar".to_string(),
+                ..Default::default()
+            },
+        );
+        // `play()` deja el metadata en `Some` de inmediato (síncrono, ver
+        // el test de arriba); por eso no hay ambigüedad esperando a que
+        // vuelva a `None` — a diferencia de esperar el estado `Stopped`,
+        // que también es el valor inicial antes de jugar ninguna pista.
+        let start = Instant::now();
+        let mut cleared = false;
+        while start.elapsed() < Duration::from_millis(500) {
+            if player.metadata().is_none() {
+                cleared = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(cleared, "el metadata debería limpiarse tras un play() fallido");
+    }
+
+    #[test]
+    fn stop_clears_metadata() {
+        let player = AudioPlayer::spawn();
+        player.play(
+            PathBuf::from("/no/existe/track.flac"),
+            TrackMetadata {
+                title: "T".to_string(),
+                ..Default::default()
+            },
+        );
+        player.stop();
+        assert_eq!(player.metadata(), None);
     }
 
     // Requiere un dispositivo de salida de audio real y funcional; se
@@ -441,7 +557,7 @@ mod tests {
         crate::test_support::write_test_wav(&path, 44_100, 44_100 * 2);
 
         let player = AudioPlayer::spawn();
-        player.play(path);
+        player.play(path, TrackMetadata::default());
         assert!(wait_until(&player, PlaybackState::Playing, Duration::from_secs(2)));
 
         // El analizador de espectro necesita acumular una ventana completa
@@ -478,7 +594,7 @@ mod tests {
         crate::test_support::write_test_wav(&path, 44_100, 44_100 * 3 / 10);
 
         let player = AudioPlayer::spawn();
-        player.play(path);
+        player.play(path, TrackMetadata::default());
         assert!(wait_until(&player, PlaybackState::Playing, Duration::from_secs(2)));
 
         // Nadie llama a stop(): debe transicionar solo al terminar la pista.
@@ -494,7 +610,7 @@ mod tests {
         crate::test_support::write_test_wav(&path, 44_100, 44_100 * 3);
 
         let player = AudioPlayer::spawn();
-        player.play(path);
+        player.play(path, TrackMetadata::default());
         assert!(wait_until(&player, PlaybackState::Playing, Duration::from_secs(2)));
 
         std::thread::sleep(Duration::from_millis(800));
@@ -515,7 +631,7 @@ mod tests {
         crate::test_support::write_test_wav(&path, 44_100, 44_100 * 5);
 
         let player = AudioPlayer::spawn();
-        player.play(path);
+        player.play(path, TrackMetadata::default());
         assert!(wait_until(&player, PlaybackState::Playing, Duration::from_secs(2)));
 
         player.seek(3.0);

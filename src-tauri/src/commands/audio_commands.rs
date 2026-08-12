@@ -2,12 +2,34 @@ use std::path::PathBuf;
 
 use tauri::State;
 
-use crate::audio::PlaybackState;
+use crate::audio::{PlaybackState, TrackMetadata};
 use crate::state::AppState;
 
+/// `track_id`/`title`/... viajan aparte de `path` porque el motor de audio
+/// no conoce la base de datos: son puramente informativos, usados por el
+/// servicio MPRIS para mostrar título/artista/álbum/carátula en el widget
+/// de medios del escritorio.
 #[tauri::command]
-pub fn play_track(state: State<AppState>, path: String) {
-    state.audio.play(PathBuf::from(path));
+#[allow(clippy::too_many_arguments)]
+pub fn play_track(
+    state: State<AppState>,
+    path: String,
+    track_id: i64,
+    title: String,
+    artist: Option<String>,
+    album: Option<String>,
+    art_path: Option<String>,
+    duration_seconds: Option<u32>,
+) {
+    let metadata = TrackMetadata {
+        track_id,
+        title,
+        artist,
+        album,
+        art_path: art_path.map(PathBuf::from),
+        duration_seconds,
+    };
+    state.audio.play(PathBuf::from(path), metadata);
 }
 
 #[tauri::command]

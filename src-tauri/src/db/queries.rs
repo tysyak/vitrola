@@ -180,10 +180,26 @@ pub fn link_track_artist(
     Ok(())
 }
 
+/// JOIN compartido por [`get_track_by_path`] y [`list_tracks`]: resuelve
+/// artista principal/álbum/carátula para no dejar que cada consumidor
+/// (UI, metadatos de MPRIS) tenga que hacer sus propias sub-consultas.
+const TRACK_SELECT_WITH_METADATA: &str = "
+    SELECT
+        t.id, t.file_path, t.file_hash, t.format, t.title,
+        t.album_id, t.genre_id, t.track_number, t.duration_seconds,
+        (SELECT a.name FROM artists a
+         JOIN track_artists ta ON ta.artist_id = a.id
+         WHERE ta.track_id = t.id AND ta.is_primary = 1
+         LIMIT 1) AS artist_name,
+        al.title AS album_title,
+        al.cover_art_path AS cover_art_path
+    FROM tracks t
+    LEFT JOIN albums al ON al.id = t.album_id
+";
+
 pub fn get_track_by_path(conn: &Connection, file_path: &str) -> Result<Option<Track>, DbError> {
     conn.query_row(
-        "SELECT id, file_path, file_hash, format, title, album_id, genre_id, track_number, duration_seconds
-         FROM tracks WHERE file_path = ?1",
+        &format!("{TRACK_SELECT_WITH_METADATA} WHERE t.file_path = ?1"),
         params![file_path],
         row_to_track,
     )
@@ -192,10 +208,7 @@ pub fn get_track_by_path(conn: &Connection, file_path: &str) -> Result<Option<Tr
 }
 
 pub fn list_tracks(conn: &Connection) -> Result<Vec<Track>, DbError> {
-    let mut stmt = conn.prepare(
-        "SELECT id, file_path, file_hash, format, title, album_id, genre_id, track_number, duration_seconds
-         FROM tracks ORDER BY title",
-    )?;
+    let mut stmt = conn.prepare(&format!("{TRACK_SELECT_WITH_METADATA} ORDER BY t.title"))?;
     let rows = stmt.query_map([], row_to_track)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
 }
@@ -211,6 +224,9 @@ fn row_to_track(row: &rusqlite::Row) -> rusqlite::Result<Track> {
         genre_id: row.get(6)?,
         track_number: row.get(7)?,
         duration_seconds: row.get(8)?,
+        artist_name: row.get(9)?,
+        album_title: row.get(10)?,
+        cover_art_path: row.get(11)?,
     })
 }
 
@@ -384,6 +400,63 @@ mod tests {
         let fetched = get_track_by_path(&conn, "/music/a.flac").unwrap().unwrap();
         assert_eq!(fetched.title, "Título corregido");
         assert_eq!(fetched.file_hash, "hash2");
+    }
+
+    #[test]
+    fn list_tracks_resolves_primary_artist_album_and_cover_via_join() {
+        let conn = open_in_memory().unwrap();
+        let artist_id = get_or_create_artist(&conn, "Pink Floyd").unwrap();
+        let album_id = get_or_create_album(&conn, "The Wall", Some(artist_id)).unwrap();
+        set_album_cover_if_missing(&conn, album_id, "/covers/the-wall.jpg").unwrap();
+
+        let track_id = upsert_track(
+            &conn,
+            &NewTrack {
+                file_path: "/music/wall/01.flac".into(),
+                file_hash: "hash".into(),
+                format: "flac".into(),
+                title: "Another Brick in the Wall".into(),
+                album_id: Some(album_id),
+                genre_id: None,
+                track_number: Some(1),
+                duration_seconds: Some(240),
+            },
+        )
+        .unwrap();
+        link_track_artist(&conn, track_id, artist_id, true).unwrap();
+
+        let track = list_tracks(&conn).unwrap().into_iter().next().unwrap();
+        assert_eq!(track.artist_name, Some("Pink Floyd".to_string()));
+        assert_eq!(track.album_title, Some("The Wall".to_string()));
+        assert_eq!(track.cover_art_path, Some("/covers/the-wall.jpg".to_string()));
+
+        // get_track_by_path debe resolver exactamente lo mismo.
+        let by_path = get_track_by_path(&conn, "/music/wall/01.flac").unwrap().unwrap();
+        assert_eq!(by_path, track);
+    }
+
+    #[test]
+    fn list_tracks_leaves_metadata_none_without_album_or_artist() {
+        let conn = open_in_memory().unwrap();
+        upsert_track(
+            &conn,
+            &NewTrack {
+                file_path: "/music/orphan.flac".into(),
+                file_hash: "hash".into(),
+                format: "flac".into(),
+                title: "Sin álbum".into(),
+                album_id: None,
+                genre_id: None,
+                track_number: None,
+                duration_seconds: None,
+            },
+        )
+        .unwrap();
+
+        let track = list_tracks(&conn).unwrap().into_iter().next().unwrap();
+        assert_eq!(track.artist_name, None);
+        assert_eq!(track.album_title, None);
+        assert_eq!(track.cover_art_path, None);
     }
 
     #[test]

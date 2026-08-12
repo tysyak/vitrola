@@ -124,6 +124,8 @@
           <tr>
             <th></th>
             <th>{$_('library.column_title')}</th>
+            <th>{$_('library.column_artist')}</th>
+            <th>{$_('library.column_album')}</th>
             <th>{$_('library.column_format')}</th>
             <th>{$_('library.column_duration')}</th>
           </tr>
@@ -150,6 +152,8 @@
                 </button>
               </td>
               <td>{track.title}</td>
+              <td>{track.artist_name ?? '—'}</td>
+              <td>{track.album_title ?? '—'}</td>
               <td>{track.format.toUpperCase()}</td>
               <td>{formatDuration(track.duration_seconds)}</td>
             </tr>
