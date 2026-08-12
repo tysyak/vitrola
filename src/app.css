@@ -5,6 +5,9 @@
   --border: #e5e4e7;
   --accent: #aa3bff;
   --accent-bg: rgba(170, 59, 255, 0.1);
+  --sidebar-bg: #f6f5f8;
+  --hover-bg: rgba(0, 0, 0, 0.04);
+  --card-bg: #fff;
 
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
 
@@ -26,6 +29,9 @@
     --border: #2e303a;
     --accent: #c084fc;
     --accent-bg: rgba(192, 132, 252, 0.15);
+    --sidebar-bg: #1b1c23;
+    --hover-bg: rgba(255, 255, 255, 0.06);
+    --card-bg: #20212a;
   }
 }
 
@@ -38,6 +44,9 @@
   --border: #2e303a;
   --accent: #c084fc;
   --accent-bg: rgba(192, 132, 252, 0.15);
+  --sidebar-bg: #1b1c23;
+  --hover-bg: rgba(255, 255, 255, 0.06);
+  --card-bg: #20212a;
 }
 
 :root[data-theme='light'] {
@@ -47,6 +56,9 @@
   --border: #e5e4e7;
   --accent: #aa3bff;
   --accent-bg: rgba(170, 59, 255, 0.1);
+  --sidebar-bg: #f6f5f8;
+  --hover-bg: rgba(0, 0, 0, 0.04);
+  --card-bg: #fff;
 }
 
 * {
@@ -55,6 +67,8 @@
 
 body {
   margin: 0;
+  height: 100svh;
+  overflow: hidden;
 }
 
 h1,
@@ -67,5 +81,5 @@ h3 {
 
 #app {
   display: flex;
-  min-height: 100svh;
+  height: 100svh;
 }

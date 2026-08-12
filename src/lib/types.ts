@@ -11,6 +11,28 @@ export interface Album {
   cover_art_path: string | null
 }
 
+/**
+ * Forma que devuelve `get_albums` (ver db::queries::list_albums_with_details).
+ * Agrupada por título, no por id: un álbum compilatorio con varios
+ * artistas principales entre sus pistas aparece como una sola tarjeta con
+ * todos ellos en `artist_names`.
+ */
+export interface AlbumSummary {
+  title: string
+  artist_names: string[]
+  cover_art_path: string | null
+  track_count: number
+}
+
+/** Forma que devuelve `get_artists` (ver db::queries::list_artists_with_details). */
+export interface ArtistSummary {
+  id: number
+  name: string
+  album_count: number
+  track_count: number
+  cover_art_path: string | null
+}
+
 export interface Track {
   id: number
   file_path: string

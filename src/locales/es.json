@@ -3,7 +3,10 @@
     "title": "Furina"
   },
   "menu": {
-    "library": "Biblioteca",
+    "library_section": "Biblioteca",
+    "songs": "Canciones",
+    "albums": "Álbumes",
+    "artists": "Artistas",
     "devices": "Dispositivos",
     "settings": "Ajustes"
   },
@@ -18,6 +21,9 @@
     "column_album": "Álbum",
     "column_format": "Formato",
     "column_duration": "Duración"
+  },
+  "artists": {
+    "track_count": "{count, plural, one {1 pista} other {# pistas}}"
   },
   "devices": {
     "no_devices": "No se detectaron dispositivos",
@@ -79,7 +85,8 @@
     "queue_empty": "La cola está vacía",
     "queue_add": "Añadir a la cola",
     "queue_remove": "Quitar de la cola",
-    "queue_clear": "Vaciar cola"
+    "queue_clear": "Vaciar cola",
+    "volume": "Volumen"
   },
   "errors": {
     "unknown": "Ocurrió un error inesperado"
@@ -87,6 +94,7 @@
   "common": {
     "cancel": "Cancelar",
     "save": "Guardar",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "back": "Volver"
   }
 }

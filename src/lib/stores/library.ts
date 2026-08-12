@@ -1,6 +1,6 @@
 import { writable } from 'svelte/store'
-import type { Album, Artist, Track } from '../types'
+import type { AlbumSummary, ArtistSummary, Track } from '../types'
 
 export const tracks = writable<Track[]>([])
-export const albums = writable<Album[]>([])
-export const artists = writable<Artist[]>([])
+export const albums = writable<AlbumSummary[]>([])
+export const artists = writable<ArtistSummary[]>([])

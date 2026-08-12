@@ -2,12 +2,15 @@ import { listen } from '@tauri-apps/api/event'
 import { get, writable } from 'svelte/store'
 import {
   getAudioSpectrum,
+  getPlaybackDuration,
   getPlaybackPosition,
   getPlaybackState,
+  getVolume,
   pausePlayback,
   playTrack as apiPlayTrack,
   resumePlayback,
   seekPlayback,
+  setVolume as apiSetVolume,
   stopPlayback,
 } from '../api/audio'
 import type { PlaybackState, Track } from '../types'
@@ -17,6 +20,21 @@ export const currentTrack = writable<Track | null>(null)
 export const playbackState = writable<PlaybackState>('Stopped')
 export const spectrum = writable<number[]>([])
 export const position = writable<number>(0)
+export const volume = writable<number>(1)
+
+// Carga el volumen persistido de la sesión anterior (module 11:
+// `app_settings`, restaurado por el backend al arrancar) para que el
+// slider no arranque siempre en 100% aunque el usuario lo haya bajado la
+// última vez que usó la app.
+getVolume()
+  .then((v) => volume.set(v))
+  .catch(() => {})
+
+export async function setVolume(v: number) {
+  const clamped = Math.min(1, Math.max(0, v))
+  volume.set(clamped)
+  await apiSetVolume(clamped)
+}
 
 let rafHandle: number | null = null
 // Distingue "el backend reportó Stopped porque la pista terminó sola" (hay
@@ -53,14 +71,28 @@ function startPolling() {
 
   const tick = async () => {
     try {
-      const [state, bars, pos] = await Promise.all([
+      const [state, bars, pos, duration] = await Promise.all([
         getPlaybackState(),
         getAudioSpectrum(),
         getPlaybackPosition(),
+        getPlaybackDuration(),
       ])
       playbackState.set(state)
       spectrum.set(bars)
       position.set(pos)
+
+      // La duración que trae la biblioteca importada (`lofty`, module 8)
+      // puede faltar o ser 0 en algunos archivos VBR sin cabecera
+      // Xing/VBRI válida; la que reporta el propio decodificador una vez
+      // abrió el contenedor es más confiable y la reemplaza aquí — así la
+      // barra de progreso no se queda "pegada" al final por un max
+      // incorrecto (ver stores/player.ts / TopBar.svelte: max cae a 1
+      // cuando duration_seconds es 0/null).
+      if (duration !== null) {
+        currentTrack.update((track) =>
+          track && track.duration_seconds !== duration ? { ...track, duration_seconds: duration } : track,
+        )
+      }
 
       if (state !== 'Stopped') {
         sawNonStopped = true
