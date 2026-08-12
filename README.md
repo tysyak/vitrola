@@ -1,6 +1,6 @@
 # Furina
 
-Sistema de escritorio de alto rendimiento para gestión de bibliotecas musicales, decodificación Hi-Fi (bit-perfect) y sincronización bidireccional con Android. Ver [`CLAUDE.md`](./CLAUDE.md) para la especificación completa del proyecto.
+Sistema de escritorio de alto rendimiento para gestión de bibliotecas musicales, decodificación Hi-Fi (bit-perfect) y sincronización bidireccional con Android.
 
 **Stack:** Svelte + TypeScript (Vite, sin SvelteKit) · Rust · Tauri v2 · SQLite (`rusqlite`, modo WAL) · `symphonia`/`cpal` · `lofty` · FFmpeg.
 
