@@ -84,6 +84,63 @@ pub fn open_track(path: &Path) -> Result<OpenedTrack, AudioError> {
 }
 
 impl OpenedTrack {
+    /// Duración total según el propio contenedor (`n_frames` + `time_base`
+    /// del track), cuando el formato la expone. Es la fuente más confiable
+    /// de duración para la reproducción: a diferencia de la estimación de
+    /// `lofty` al importar (basada en tags/bitrate, que puede fallar o dar
+    /// 0 en archivos VBR sin cabecera Xing/VBRI válida), esto viene del
+    /// propio decodificador que va a reproducir el archivo.
+    pub fn total_duration_seconds(&self) -> Option<f64> {
+        let track = self.format.tracks().iter().find(|t| t.id == self.track_id)?;
+        let n_frames = track.codec_params.n_frames?;
+        // Un MP4 fragmentado sin caja `sidx` (`stream is segmented without
+        // a segment index`, típico de streaming) deja `n_frames` presente
+        // pero en 0 en vez de ausente: no es "dura 0 segundos", es "no se
+        // sabe" — hay que tratarlo igual que si no viniera, para que quien
+        // llame recurra al fallback de `scan_total_duration_seconds`.
+        if n_frames == 0 {
+            return None;
+        }
+        let time_base = track.codec_params.time_base?;
+        let time = time_base.calc_time(n_frames);
+        Some(time.seconds as f64 + time.frac)
+    }
+
+    /// Fallback para cuando [`total_duration_seconds`] no puede responder
+    /// porque el contenedor no expone `n_frames` (típico en MP3 sin
+    /// cabecera Xing/VBRI válida, donde ni el propio `symphonia` ni
+    /// `lofty` — usado al importar — pueden saber la duración de
+    /// antemano). Demuxea el archivo entero sumando `ts + dur` de cada
+    /// paquete de la pista, sin decodificar ni un solo frame de audio: es
+    /// mucho más barato que decodificar completo solo para medir cuánto
+    /// dura, aunque sigue siendo un recorrido de archivo entero, así que
+    /// quien la llame debe hacerlo en un hilo aparte, no en la ruta que
+    /// arranca la reproducción.
+    ///
+    /// [`total_duration_seconds`]: Self::total_duration_seconds
+    pub fn scan_total_duration_seconds(mut self) -> Option<f64> {
+        let time_base = self
+            .format
+            .tracks()
+            .iter()
+            .find(|t| t.id == self.track_id)?
+            .codec_params
+            .time_base?;
+
+        let mut last_end = 0u64;
+        while let Ok(packet) = self.format.next_packet() {
+            if packet.track_id() == self.track_id {
+                last_end = last_end.max(packet.ts + packet.dur);
+            }
+        }
+
+        if last_end == 0 {
+            return None;
+        }
+        let time = time_base.calc_time(last_end);
+        Some(time.seconds as f64 + time.frac)
+    }
+
     /// Busca el punto más cercano a `seconds` que el formato pueda ubicar
     /// y continúa la decodificación desde ahí. No todos los formatos
     /// soportan seek preciso; symphonia cae a la posición más cercana que
@@ -227,6 +284,61 @@ mod tests {
             total += chunk.len();
         }
         assert_eq!(total, 4_410);
+    }
+
+    #[test]
+    fn total_duration_seconds_matches_the_real_length_of_the_container() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tone.wav");
+        write_test_wav(&path, 44_100, 44_100 * 2); // 2 segundos exactos
+
+        let track = open_track(&path).unwrap();
+        let duration = track
+            .total_duration_seconds()
+            .expect("un WAV bien formado siempre expone n_frames + time_base");
+        assert!(
+            (duration - 2.0).abs() < 0.01,
+            "duración esperada ~2.0s, fue {duration}"
+        );
+    }
+
+    #[test]
+    fn fragmented_mp4_without_a_segment_index_falls_back_to_scanning() {
+        // Un MP4 fragmentado (`ffmpeg -movflags frag_keyframe+empty_moov`,
+        // sin caja `sidx`) no expone `n_frames` como ausente sino como
+        // `Some(0)`: sin el chequeo explícito en `total_duration_seconds`,
+        // eso se leía como "dura 0 segundos" en vez de "no se sabe" — el
+        // bug real reportado de la barra de progreso pegada en algunos
+        // M4A. Debe caer al fallback de escaneo en vez de quedarse en 0.
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fragmented.m4a");
+
+        let track = open_track(&path).unwrap();
+        assert_eq!(track.total_duration_seconds(), None);
+
+        let track = open_track(&path).unwrap();
+        let scanned = track
+            .scan_total_duration_seconds()
+            .expect("el fallback debe encontrar paquetes demuxeando");
+        assert!(
+            (scanned - 1.5).abs() < 0.1,
+            "duración esperada ~1.5s, fue {scanned}"
+        );
+    }
+
+    #[test]
+    fn scan_total_duration_seconds_matches_the_real_length_without_decoding() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tone.wav");
+        write_test_wav(&path, 44_100, 44_100 * 2); // 2 segundos exactos
+
+        let track = open_track(&path).unwrap();
+        let duration = track
+            .scan_total_duration_seconds()
+            .expect("demuxear un WAV bien formado debe encontrar paquetes");
+        assert!(
+            (duration - 2.0).abs() < 0.01,
+            "duración esperada ~2.0s, fue {duration}"
+        );
     }
 
     #[test]

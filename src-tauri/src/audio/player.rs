@@ -72,6 +72,12 @@ pub struct AudioPlayer {
     spectrum: Arc<Mutex<Vec<f32>>>,
     position: Arc<Mutex<f64>>,
     metadata: Arc<Mutex<Option<TrackMetadata>>>,
+    /// Ganancia lineal [0.0, 1.0] aplicada en el callback de audio (ver
+    /// `start_stream`). A 1.0 (el valor por defecto) la salida sigue
+    /// siendo bit-perfect — la normativa de "eludir mezcladores genéricos"
+    /// del módulo 5 es sobre la tasa de muestreo, no sobre dar al usuario
+    /// un control de volumen.
+    volume: Arc<Mutex<f32>>,
 }
 
 impl AudioPlayer {
@@ -81,10 +87,12 @@ impl AudioPlayer {
         let spectrum = Arc::new(Mutex::new(Vec::new()));
         let position = Arc::new(Mutex::new(0.0));
         let metadata = Arc::new(Mutex::new(None));
+        let volume = Arc::new(Mutex::new(1.0f32));
         let state_for_thread = Arc::clone(&state);
         let spectrum_for_thread = Arc::clone(&spectrum);
         let position_for_thread = Arc::clone(&position);
         let metadata_for_thread = Arc::clone(&metadata);
+        let volume_for_thread = Arc::clone(&volume);
 
         std::thread::spawn(move || {
             run(
@@ -93,6 +101,7 @@ impl AudioPlayer {
                 spectrum_for_thread,
                 position_for_thread,
                 metadata_for_thread,
+                volume_for_thread,
             )
         });
 
@@ -102,6 +111,7 @@ impl AudioPlayer {
             spectrum,
             position,
             metadata,
+            volume,
         }
     }
 
@@ -161,6 +171,17 @@ impl AudioPlayer {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .clone()
+    }
+
+    /// Fija la ganancia de salida, saturando a [0.0, 1.0]. Se aplica de
+    /// inmediato al stream en curso (leída en cada callback de audio, ver
+    /// `start_stream`) sin necesidad de reiniciar la reproducción.
+    pub fn set_volume(&self, volume: f32) {
+        *self.volume.lock().unwrap_or_else(|p| p.into_inner()) = volume.clamp(0.0, 1.0);
+    }
+
+    pub fn volume(&self) -> f32 {
+        *self.volume.lock().unwrap_or_else(|p| p.into_inner())
     }
 }
 
@@ -228,15 +249,71 @@ impl StreamBuffer {
 /// aparte decodificando el resto mientras el stream de `cpal` ya está
 /// activo — a diferencia de decodificar el archivo entero por adelantado,
 /// que en una pista larga tardaba varios segundos sin dar ninguna señal.
-fn start_stream(
-    path: &Path,
-    start_seconds: f64,
+/// Agrupa el estado compartido entre el hilo de control (`run`) y cada
+/// stream de `cpal` que arranca (uno por `Play`/`Seek`): pasarlos sueltos
+/// como parámetros de `start_stream` hacía crecer la firma más allá de lo
+/// que acepta el lint de clippy sobre número de argumentos.
+struct StreamHandles {
     paused: Arc<AtomicBool>,
     finished: Arc<AtomicBool>,
     spectrum: Arc<Mutex<Vec<f32>>>,
     position: Arc<Mutex<f64>>,
+    metadata: Arc<Mutex<Option<TrackMetadata>>>,
+    volume: Arc<Mutex<f32>>,
+}
+
+fn start_stream(
+    path: &Path,
+    start_seconds: f64,
+    handles: &StreamHandles,
 ) -> Result<cpal::Stream, crate::error::AudioError> {
+    let metadata = &handles.metadata;
     let mut track = open_track(path)?;
+
+    // La duración importada por `lofty` (module 8) puede faltar o ser 0 en
+    // algunos archivos VBR sin cabecera Xing/VBRI válida; la que da el
+    // propio contenedor que se está a punto de decodificar es más
+    // confiable, así que la reemplaza cuando está disponible — esto es lo
+    // que ve la barra de progreso y MPRIS.
+    if let Some(seconds) = track.total_duration_seconds() {
+        let mut guard = metadata.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(meta) = guard.as_mut() {
+            meta.duration_seconds = Some(seconds.round() as u32);
+        }
+    } else {
+        // Algunos MP3 sin cabecera Xing/VBRI válida no exponen `n_frames`
+        // en el contenedor: ni symphonia ni lofty (al importar) pueden
+        // saber la duración de antemano. La única forma de conocerla es
+        // demuxear el archivo entero — sin decodificar audio, ver
+        // `scan_total_duration_seconds` — así que se hace en un hilo aparte
+        // para no retrasar el arranque de la reproducción, y el resultado
+        // solo se aplica si para cuando termine seguimos con la misma
+        // pista cargada (comparando `track_id`, no la metadata completa,
+        // que puede haber cambiado de todos modos si el usuario saltó
+        // rápido a otra pista y volvió a la misma).
+        let expected_track_id = metadata
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .map(|m| m.track_id);
+        let scan_path = path.to_path_buf();
+        let metadata_for_scan = Arc::clone(metadata);
+        std::thread::spawn(move || {
+            let Ok(scan_track) = open_track(&scan_path) else {
+                return;
+            };
+            let Some(seconds) = scan_track.scan_total_duration_seconds() else {
+                return;
+            };
+            let mut guard = metadata_for_scan.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(meta) = guard.as_mut() {
+                if Some(meta.track_id) == expected_track_id {
+                    meta.duration_seconds = Some(seconds.round() as u32);
+                }
+            }
+        });
+    }
+
     if start_seconds > 0.0 {
         track.seek(start_seconds)?;
     }
@@ -250,7 +327,7 @@ fn start_stream(
     let channels = config.channels.max(1) as usize;
     let sample_rate = spec.sample_rate;
 
-    *position.lock().unwrap_or_else(|p| p.into_inner()) = start_seconds;
+    *handles.position.lock().unwrap_or_else(|p| p.into_inner()) = start_seconds;
 
     // Colchón de unos pocos segundos: absorbe el jitter normal del hilo de
     // decodificación sin usar memoria sin límite en pistas muy largas
@@ -285,7 +362,11 @@ fn start_stream(
         leftover_pos: 0,
         decoder_done: false,
     };
-    let mut analyzer = SpectrumAnalyzer::new(spectrum);
+    let mut analyzer = SpectrumAnalyzer::new(Arc::clone(&handles.spectrum));
+    let paused = Arc::clone(&handles.paused);
+    let finished = Arc::clone(&handles.finished);
+    let position = Arc::clone(&handles.position);
+    let volume = Arc::clone(&handles.volume);
 
     let stream = device
         .build_output_stream(
@@ -301,6 +382,17 @@ fn start_stream(
                     // No hay suficiente decodificado todavía (o se acabó la
                     // pista): silencio en vez de repetir/basura.
                     data[written..].fill(0.0);
+                }
+
+                // A ganancia 1.0 (el valor por defecto) esto es un no-op:
+                // sigue siendo bit-perfect. Se aplica antes del analizador
+                // de espectro para que el visualizador refleje lo que
+                // realmente suena, no la señal decodificada cruda.
+                let gain = *volume.lock().unwrap_or_else(|p| p.into_inner());
+                if gain != 1.0 {
+                    for sample in &mut data[..written] {
+                        *sample *= gain;
+                    }
                 }
                 analyzer.feed(data, channels);
 
@@ -332,6 +424,7 @@ fn run(
     spectrum: Arc<Mutex<Vec<f32>>>,
     position: Arc<Mutex<f64>>,
     metadata: Arc<Mutex<Option<TrackMetadata>>>,
+    volume: Arc<Mutex<f32>>,
 ) {
     // El `cpal::Stream` activo vive en esta variable local al hilo: nunca
     // cruza a otro hilo, así que no importa que no sea `Send` en algunos
@@ -340,6 +433,14 @@ fn run(
     let mut current_path: Option<PathBuf> = None;
     let paused = Arc::new(AtomicBool::new(false));
     let finished = Arc::new(AtomicBool::new(false));
+    let handles = StreamHandles {
+        paused: Arc::clone(&paused),
+        finished: Arc::clone(&finished),
+        spectrum: Arc::clone(&spectrum),
+        position: Arc::clone(&position),
+        metadata: Arc::clone(&metadata),
+        volume: Arc::clone(&volume),
+    };
 
     loop {
         // `recv_timeout` en vez de `recv()`: además de comandos explícitos
@@ -353,14 +454,7 @@ fn run(
                 finished.store(false, Ordering::Relaxed);
                 clear_spectrum(&spectrum);
                 set_state(&state, PlaybackState::Loading);
-                match start_stream(
-                    &path,
-                    0.0,
-                    Arc::clone(&paused),
-                    Arc::clone(&finished),
-                    Arc::clone(&spectrum),
-                    Arc::clone(&position),
-                ) {
+                match start_stream(&path, 0.0, &handles) {
                     Ok(stream) => {
                         current_stream = Some(stream);
                         current_path = Some(path);
@@ -400,14 +494,7 @@ fn run(
                     clear_spectrum(&spectrum);
                     // `paused` no se toca: un seek no debe des-pausar ni
                     // reanudar por sí solo.
-                    match start_stream(
-                        &path,
-                        seconds,
-                        Arc::clone(&paused),
-                        Arc::clone(&finished),
-                        Arc::clone(&spectrum),
-                        Arc::clone(&position),
-                    ) {
+                    match start_stream(&path, seconds, &handles) {
                         Ok(stream) => current_stream = Some(stream),
                         Err(err) => {
                             log::warn!("no se pudo buscar en {}: {err}", path.display());
@@ -464,6 +551,23 @@ mod tests {
     fn spawn_starts_at_position_zero() {
         let player = AudioPlayer::spawn();
         assert_eq!(player.position(), 0.0);
+    }
+
+    #[test]
+    fn spawn_starts_at_full_volume() {
+        let player = AudioPlayer::spawn();
+        assert_eq!(player.volume(), 1.0);
+    }
+
+    #[test]
+    fn set_volume_clamps_out_of_range_values() {
+        let player = AudioPlayer::spawn();
+        player.set_volume(1.5);
+        assert_eq!(player.volume(), 1.0);
+        player.set_volume(-0.5);
+        assert_eq!(player.volume(), 0.0);
+        player.set_volume(0.4);
+        assert_eq!(player.volume(), 0.4);
     }
 
     #[test]

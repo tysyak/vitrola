@@ -21,6 +21,38 @@ pub struct Album {
     pub cover_art_path: Option<String>,
 }
 
+/// Vista de álbum para la grilla de la biblioteca: agrega el número de
+/// pistas vía JOIN/COUNT, evitando que el frontend tenga que cruzar
+/// `Album`+`Artist`+`Track` por su cuenta solo para pintar una tarjeta.
+///
+/// Agrupada por **título**, no por `albums.id`: un álbum compilatorio
+/// (p. ej. la banda sonora de un ritmo-juego) suele tener una fila de
+/// `albums` distinta por cada artista principal de sus pistas —
+/// `get_or_create_album` las separa por `(title, artist_id)| — así que
+/// agrupar por id mostraría el mismo álbum repetido una vez por artista.
+/// Agrupar por título junta esas filas en una sola tarjeta con todos los
+/// artistas listados en `artist_names`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AlbumSummary {
+    pub title: String,
+    pub artist_names: Vec<String>,
+    pub cover_art_path: Option<String>,
+    pub track_count: i64,
+}
+
+/// Equivalente de [`AlbumSummary`] para artistas: cuenta álbumes/pistas
+/// donde el artista participa (vía `track_artists`, no solo como álbum
+/// principal) y toma la primera carátula disponible de sus álbumes como
+/// carátula representativa para la tarjeta.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtistSummary {
+    pub id: i64,
+    pub name: String,
+    pub album_count: i64,
+    pub track_count: i64,
+    pub cover_art_path: Option<String>,
+}
+
 /// A diferencia de [`NewTrack`], esta forma incluye artista/álbum/carátula
 /// ya resueltos vía JOIN — pensada para lectura (listar biblioteca,
 /// mostrar en la UI, alimentar metadatos de MPRIS), no para insertar.

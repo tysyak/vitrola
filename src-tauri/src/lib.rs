@@ -40,6 +40,18 @@ pub fn run() {
 
       app.manage(AppState::new(conn, config)?);
 
+      // Restaura el volumen guardado en la sesión anterior (module 11:
+      // `app_settings` es donde se persisten preferencias de usuario
+      // independientes de los `.toml` del sistema). Si no hay nada
+      // guardado todavía (primer arranque), se queda en el 1.0 por
+      // defecto de `AudioPlayer::spawn`.
+      let state = app.state::<AppState>();
+      if let Some(volume) = db::queries::get_setting(&state.db(), "volume")?
+        .and_then(|v| v.parse::<f32>().ok())
+      {
+        state.audio.set_volume(volume);
+      }
+
       // Servicio MPRIS (D-Bus): expone lo que está sonando al widget de
       // medios del escritorio/playerctl/teclas multimedia. Corre en su
       // propio hilo (ver audio::mpris) y nunca bloquea el arranque de la
@@ -58,6 +70,8 @@ pub fn run() {
       commands::importer_commands::get_tracks,
       commands::importer_commands::get_albums,
       commands::importer_commands::get_artists,
+      commands::importer_commands::get_tracks_by_album,
+      commands::importer_commands::get_tracks_by_artist,
       commands::path_router_commands::get_path_config,
       commands::path_router_commands::set_path_config,
       commands::path_router_commands::preview_path_template,
@@ -75,6 +89,9 @@ pub fn run() {
       commands::audio_commands::get_audio_spectrum,
       commands::audio_commands::seek_playback,
       commands::audio_commands::get_playback_position,
+      commands::audio_commands::get_playback_duration,
+      commands::audio_commands::get_volume,
+      commands::audio_commands::set_volume,
       commands::tagging_commands::write_tags,
       commands::tagging_commands::fetch_musicbrainz_metadata,
       commands::tagging_commands::fetch_cover_art,

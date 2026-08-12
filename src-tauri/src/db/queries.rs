@@ -2,7 +2,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::DbError;
 
-use super::models::{Album, Artist, Device, NewTrack, Track};
+use super::models::{Album, AlbumSummary, Artist, ArtistSummary, Device, NewTrack, Track};
 
 // ---------------------------------------------------------------------
 // app_settings
@@ -128,6 +128,75 @@ pub fn list_albums(conn: &Connection) -> Result<Vec<Album>, DbError> {
     rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
 }
 
+/// Vista enriquecida para la grilla de álbumes (module frontend): lista de
+/// artistas y conteo de pistas ya resueltos, para no obligar al frontend a
+/// cruzar tres listas por su cuenta.
+///
+/// Agrupa por `al.title`, no por `al.id`: `get_or_create_album` separa
+/// filas por `(title, artist_id)`, así que un álbum compilatorio con N
+/// artistas principales entre sus pistas tiene N filas en `albums` con el
+/// mismo título — agrupar por id mostraría esa tarjeta repetida N veces
+/// (ver doc de [`AlbumSummary`]). La subconsulta de `artist_names` junta
+/// los nombres de todas esas filas, ordenados y sin duplicados.
+pub fn list_albums_with_details(conn: &Connection) -> Result<Vec<AlbumSummary>, DbError> {
+    let mut stmt = conn.prepare(
+        "SELECT al.title,
+            (SELECT GROUP_CONCAT(name, ', ') FROM (
+                SELECT DISTINCT ar2.name AS name
+                FROM albums al2
+                JOIN artists ar2 ON ar2.id = al2.artist_id
+                WHERE al2.title = al.title
+                ORDER BY ar2.name
+            )) AS artist_names,
+            MAX(al.cover_art_path) AS cover_art_path,
+            COUNT(t.id) AS track_count
+         FROM albums al
+         LEFT JOIN tracks t ON t.album_id = al.id
+         GROUP BY al.title
+         ORDER BY al.title",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        let artist_names: Option<String> = row.get(1)?;
+        Ok(AlbumSummary {
+            title: row.get(0)?,
+            artist_names: artist_names
+                .map(|names| names.split(", ").map(str::to_string).collect())
+                .unwrap_or_default(),
+            cover_art_path: row.get(2)?,
+            track_count: row.get(3)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+}
+
+/// Vista enriquecida para la grilla de artistas: cuenta álbumes principales
+/// y pistas donde el artista participa (vía `track_artists`, así que
+/// featurings también cuentan), y toma prestada la primera carátula
+/// disponible entre sus álbumes como carátula representativa.
+pub fn list_artists_with_details(conn: &Connection) -> Result<Vec<ArtistSummary>, DbError> {
+    let mut stmt = conn.prepare(
+        "SELECT
+            ar.id, ar.name,
+            (SELECT COUNT(*) FROM albums al WHERE al.artist_id = ar.id) AS album_count,
+            (SELECT COUNT(*) FROM track_artists ta WHERE ta.artist_id = ar.id) AS track_count,
+            (SELECT al2.cover_art_path FROM albums al2
+             WHERE al2.artist_id = ar.id AND al2.cover_art_path IS NOT NULL
+             LIMIT 1) AS cover_art_path
+         FROM artists ar
+         ORDER BY ar.name",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(ArtistSummary {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            album_count: row.get(2)?,
+            track_count: row.get(3)?,
+            cover_art_path: row.get(4)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+}
+
 // ---------------------------------------------------------------------
 // tracks
 // ---------------------------------------------------------------------
@@ -210,6 +279,35 @@ pub fn get_track_by_path(conn: &Connection, file_path: &str) -> Result<Option<Tr
 pub fn list_tracks(conn: &Connection) -> Result<Vec<Track>, DbError> {
     let mut stmt = conn.prepare(&format!("{TRACK_SELECT_WITH_METADATA} ORDER BY t.title"))?;
     let rows = stmt.query_map([], row_to_track)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+}
+
+/// Pistas de un álbum, en orden de pista — para la vista de detalle que se
+/// abre al hacer clic en una tarjeta de la grilla de álbumes.
+///
+/// Recibe el **título**, no un `album_id`: la tarjeta de la grilla
+/// representa potencialmente varias filas de `albums` con ese título (ver
+/// [`list_albums_with_details`]), así que el detalle debe traer las
+/// pistas de todas ellas, no solo de una.
+pub fn list_tracks_by_album(conn: &Connection, title: &str) -> Result<Vec<Track>, DbError> {
+    let mut stmt = conn.prepare(&format!(
+        "{TRACK_SELECT_WITH_METADATA}
+         WHERE t.album_id IN (SELECT id FROM albums WHERE title = ?1)
+         ORDER BY t.track_number, t.title"
+    ))?;
+    let rows = stmt.query_map(params![title], row_to_track)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+}
+
+/// Pistas donde `artist_id` participa (principal o featuring), para la
+/// vista de detalle de artista.
+pub fn list_tracks_by_artist(conn: &Connection, artist_id: i64) -> Result<Vec<Track>, DbError> {
+    let mut stmt = conn.prepare(&format!(
+        "{TRACK_SELECT_WITH_METADATA}
+         WHERE t.id IN (SELECT track_id FROM track_artists WHERE artist_id = ?1)
+         ORDER BY t.title"
+    ))?;
+    let rows = stmt.query_map(params![artist_id], row_to_track)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
 }
 
@@ -457,6 +555,169 @@ mod tests {
         assert_eq!(track.artist_name, None);
         assert_eq!(track.album_title, None);
         assert_eq!(track.cover_art_path, None);
+    }
+
+    #[test]
+    fn list_albums_with_details_resolves_artist_name_and_track_count() {
+        let conn = open_in_memory().unwrap();
+        let artist_id = get_or_create_artist(&conn, "Daft Punk").unwrap();
+        let album_id = get_or_create_album(&conn, "Discovery", Some(artist_id)).unwrap();
+        set_album_cover_if_missing(&conn, album_id, "/covers/discovery.jpg").unwrap();
+        for (n, title) in [(1, "One More Time"), (2, "Aerodynamic")] {
+            upsert_track(
+                &conn,
+                &NewTrack {
+                    file_path: format!("/music/discovery/{n}.flac"),
+                    file_hash: format!("hash{n}"),
+                    format: "flac".into(),
+                    title: title.into(),
+                    album_id: Some(album_id),
+                    genre_id: None,
+                    track_number: Some(n),
+                    duration_seconds: Some(200),
+                },
+            )
+            .unwrap();
+        }
+
+        let albums = list_albums_with_details(&conn).unwrap();
+        assert_eq!(albums.len(), 1);
+        assert_eq!(albums[0].title, "Discovery");
+        assert_eq!(albums[0].artist_names, vec!["Daft Punk".to_string()]);
+        assert_eq!(albums[0].cover_art_path, Some("/covers/discovery.jpg".to_string()));
+        assert_eq!(albums[0].track_count, 2);
+    }
+
+    #[test]
+    fn list_albums_with_details_merges_rows_sharing_a_title_across_artists() {
+        // `get_or_create_album` separa filas por (title, artist_id): un
+        // álbum compilatorio con una pista principal por banda (p. ej.
+        // una banda sonora de ritmo-juego) termina con una fila de
+        // `albums` distinta por banda. La grilla debe mostrar eso como
+        // UNA sola tarjeta con todas las bandas listadas, no una tarjeta
+        // repetida por banda.
+        let conn = open_in_memory().unwrap();
+        let afterglow = get_or_create_artist(&conn, "Afterglow").unwrap();
+        let roselia = get_or_create_artist(&conn, "Roselia").unwrap();
+        let album_afterglow = get_or_create_album(&conn, "Girls Band Party", Some(afterglow)).unwrap();
+        let album_roselia = get_or_create_album(&conn, "Girls Band Party", Some(roselia)).unwrap();
+        set_album_cover_if_missing(&conn, album_roselia, "/covers/gbp.jpg").unwrap();
+
+        upsert_track(
+            &conn,
+            &NewTrack {
+                file_path: "/music/gbp/1.flac".into(),
+                file_hash: "hash1".into(),
+                format: "flac".into(),
+                title: "Track A".into(),
+                album_id: Some(album_afterglow),
+                genre_id: None,
+                track_number: Some(1),
+                duration_seconds: Some(200),
+            },
+        )
+        .unwrap();
+        upsert_track(
+            &conn,
+            &NewTrack {
+                file_path: "/music/gbp/2.flac".into(),
+                file_hash: "hash2".into(),
+                format: "flac".into(),
+                title: "Track B".into(),
+                album_id: Some(album_roselia),
+                genre_id: None,
+                track_number: Some(2),
+                duration_seconds: Some(200),
+            },
+        )
+        .unwrap();
+
+        let albums = list_albums_with_details(&conn).unwrap();
+        assert_eq!(albums.len(), 1, "debe fusionarse en una sola tarjeta");
+        assert_eq!(albums[0].title, "Girls Band Party");
+        assert_eq!(
+            albums[0].artist_names,
+            vec!["Afterglow".to_string(), "Roselia".to_string()]
+        );
+        assert_eq!(albums[0].cover_art_path, Some("/covers/gbp.jpg".to_string()));
+        assert_eq!(albums[0].track_count, 2);
+
+        // Y el detalle (por título) debe traer las pistas de ambas filas.
+        let tracks = list_tracks_by_album(&conn, "Girls Band Party").unwrap();
+        assert_eq!(tracks.len(), 2);
+    }
+
+    #[test]
+    fn list_artists_with_details_counts_via_track_artists() {
+        let conn = open_in_memory().unwrap();
+        let artist_id = get_or_create_artist(&conn, "Daft Punk").unwrap();
+        let album_id = get_or_create_album(&conn, "Discovery", Some(artist_id)).unwrap();
+        let track_id = upsert_track(
+            &conn,
+            &NewTrack {
+                file_path: "/music/discovery/1.flac".into(),
+                file_hash: "hash1".into(),
+                format: "flac".into(),
+                title: "One More Time".into(),
+                album_id: Some(album_id),
+                genre_id: None,
+                track_number: Some(1),
+                duration_seconds: Some(200),
+            },
+        )
+        .unwrap();
+        link_track_artist(&conn, track_id, artist_id, true).unwrap();
+
+        let artists = list_artists_with_details(&conn).unwrap();
+        assert_eq!(artists.len(), 1);
+        assert_eq!(artists[0].name, "Daft Punk");
+        assert_eq!(artists[0].album_count, 1);
+        assert_eq!(artists[0].track_count, 1);
+    }
+
+    #[test]
+    fn list_tracks_by_album_and_artist_filter_correctly() {
+        let conn = open_in_memory().unwrap();
+        let artist_id = get_or_create_artist(&conn, "Daft Punk").unwrap();
+        let album_id = get_or_create_album(&conn, "Discovery", Some(artist_id)).unwrap();
+        let other_album_id = get_or_create_album(&conn, "Homework", Some(artist_id)).unwrap();
+        let track_id = upsert_track(
+            &conn,
+            &NewTrack {
+                file_path: "/music/discovery/1.flac".into(),
+                file_hash: "hash1".into(),
+                format: "flac".into(),
+                title: "One More Time".into(),
+                album_id: Some(album_id),
+                genre_id: None,
+                track_number: Some(1),
+                duration_seconds: Some(200),
+            },
+        )
+        .unwrap();
+        link_track_artist(&conn, track_id, artist_id, true).unwrap();
+        upsert_track(
+            &conn,
+            &NewTrack {
+                file_path: "/music/homework/1.flac".into(),
+                file_hash: "hash2".into(),
+                format: "flac".into(),
+                title: "Da Funk".into(),
+                album_id: Some(other_album_id),
+                genre_id: None,
+                track_number: Some(1),
+                duration_seconds: Some(200),
+            },
+        )
+        .unwrap();
+
+        let by_album = list_tracks_by_album(&conn, "Discovery").unwrap();
+        assert_eq!(by_album.len(), 1);
+        assert_eq!(by_album[0].title, "One More Time");
+
+        let by_artist = list_tracks_by_artist(&conn, artist_id).unwrap();
+        assert_eq!(by_artist.len(), 1);
+        assert_eq!(by_artist[0].title, "One More Time");
     }
 
     #[test]

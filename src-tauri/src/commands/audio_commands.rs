@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use tauri::State;
 
 use crate::audio::{PlaybackState, TrackMetadata};
+use crate::db::queries;
+use crate::error::AppError;
 use crate::state::AppState;
 
 /// `track_id`/`title`/... viajan aparte de `path` porque el motor de audio
@@ -72,4 +74,33 @@ pub fn get_playback_position(state: State<AppState>) -> f64 {
 #[tauri::command]
 pub fn get_audio_spectrum(state: State<AppState>) -> Vec<f32> {
     state.audio.spectrum()
+}
+
+/// Duración real de la pista actual según el propio decodificador (ver
+/// `OpenedTrack::total_duration_seconds`), no la que trae la biblioteca
+/// importada — esta última puede faltar o ser 0 en algunos archivos VBR
+/// sin cabecera Xing/VBRI válida. `None` hasta que el motor de audio haya
+/// terminado de abrir el contenedor.
+#[tauri::command]
+pub fn get_playback_duration(state: State<AppState>) -> Option<u32> {
+    state.audio.metadata().and_then(|m| m.duration_seconds)
+}
+
+/// Ganancia de salida actual (0.0 a 1.0). Se restaura al valor persistido
+/// en `app_settings` al arrancar la app (ver `lib.rs`), así que esto es la
+/// fuente de verdad en caliente, no la que hay que consultar para saber
+/// qué había la última vez que se cerró la app.
+#[tauri::command]
+pub fn get_volume(state: State<AppState>) -> f32 {
+    state.audio.volume()
+}
+
+/// Fija la ganancia de salida y la persiste en `app_settings` para que se
+/// restaure la próxima vez que arranque la app (mismo patrón que
+/// locale/theme en `settings_commands`).
+#[tauri::command]
+pub fn set_volume(state: State<AppState>, volume: f32) -> Result<(), AppError> {
+    state.audio.set_volume(volume);
+    queries::set_setting(&state.db(), "volume", &state.audio.volume().to_string())?;
+    Ok(())
 }

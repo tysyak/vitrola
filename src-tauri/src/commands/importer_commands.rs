@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, State};
 
-use crate::db::models::{Album, Artist, Track};
+use crate::db::models::{AlbumSummary, ArtistSummary, Track};
 use crate::db::queries;
 use crate::error::{AppError, ImporterError, StatusCode};
 use crate::importer;
@@ -59,11 +59,24 @@ pub fn get_tracks(state: State<AppState>) -> Result<Vec<Track>, AppError> {
 }
 
 #[tauri::command]
-pub fn get_albums(state: State<AppState>) -> Result<Vec<Album>, AppError> {
-    Ok(queries::list_albums(&state.db())?)
+pub fn get_albums(state: State<AppState>) -> Result<Vec<AlbumSummary>, AppError> {
+    Ok(queries::list_albums_with_details(&state.db())?)
 }
 
 #[tauri::command]
-pub fn get_artists(state: State<AppState>) -> Result<Vec<Artist>, AppError> {
-    Ok(queries::list_artists(&state.db())?)
+pub fn get_artists(state: State<AppState>) -> Result<Vec<ArtistSummary>, AppError> {
+    Ok(queries::list_artists_with_details(&state.db())?)
+}
+
+#[tauri::command]
+pub fn get_tracks_by_album(state: State<AppState>, title: String) -> Result<Vec<Track>, AppError> {
+    Ok(queries::list_tracks_by_album(&state.db(), &title)?)
+}
+
+#[tauri::command]
+pub fn get_tracks_by_artist(
+    state: State<AppState>,
+    artist_id: i64,
+) -> Result<Vec<Track>, AppError> {
+    Ok(queries::list_tracks_by_artist(&state.db(), artist_id)?)
 }
