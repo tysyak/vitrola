@@ -71,3 +71,7 @@ packaging/build.sh all
 - Sin `panic!` en rutas alcanzables desde comandos Tauri: errores tipados vía `thiserror` (`src-tauri/src/error.rs`), con códigos constantes (`ERR_*`) que el frontend traduce — el backend nunca envía strings localizados.
 - Operaciones de I/O (escaneo, transcodificación, decodificación de audio) corren en hilos dedicados o tareas de bloqueo, nunca en el hilo de IPC de Tauri.
 - Commits atómicos, sin coautores.
+
+## Licencia
+
+MIT — ver [`LICENSE`](./LICENSE).

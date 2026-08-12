@@ -50,6 +50,7 @@ para Arch, Debian/Ubuntu y Fedora.
 - Empaquetado reproducible para Arch (`.pkg.tar.zst`), Debian/Ubuntu
   (`.deb`) y Fedora (`.rpm`) vía Podman o Docker (`packaging/build.sh`),
   con documentación paso a paso en `packaging/README.md`.
+- Licencia MIT (`LICENSE`).
 
 ### Corregido
 
