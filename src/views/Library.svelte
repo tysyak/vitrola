@@ -6,14 +6,27 @@
   import { tracks, importLibraryInBackground, libraryImportError } from '../lib/stores/library'
   import { backgroundTasks } from '../lib/stores/backgroundTasks'
   import TrackTable from '../lib/components/TrackTable.svelte'
+  import SearchInput from '../lib/components/SearchInput.svelte'
 
   const IMPORT_TASK_ID = 'library-import'
+
+  let searchTerm = ''
 
   // Derivado del store global, no de estado local: si el usuario navega a
   // otra vista mientras escanea y vuelve, esto sigue reflejando la
   // importación real en curso en vez de reiniciarse en `false`.
   $: importTask = $backgroundTasks.find((t) => t.id === IMPORT_TASK_ID)
   $: scanning = !!importTask
+
+  $: filteredTracks = $tracks.filter((t) => {
+    const term = searchTerm.trim().toLowerCase()
+    if (!term) return true
+    return (
+      t.title.toLowerCase().includes(term) ||
+      (t.artist_name ?? '').toLowerCase().includes(term) ||
+      (t.album_title ?? '').toLowerCase().includes(term)
+    )
+  })
 
   async function refresh() {
     tracks.set(await getTracks())
@@ -59,7 +72,17 @@
   {/if}
 
   {#if !scanning}
-    <TrackTable tracks={$tracks} />
+    {#if $tracks.length > 0}
+      <SearchInput bind:value={searchTerm} placeholder={$_('library.search_placeholder')} />
+    {/if}
+
+    {#if $tracks.length === 0}
+      <p class="empty">{$_('library.empty')}</p>
+    {:else if filteredTracks.length === 0}
+      <p class="empty">{$_('common.no_results')}</p>
+    {:else}
+      <TrackTable tracks={filteredTracks} />
+    {/if}
   {/if}
 </section>
 

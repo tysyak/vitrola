@@ -5,6 +5,18 @@
   import { albums } from '../lib/stores/library'
   import { coverArtSrc } from '../lib/coverArt'
   import { openAlbum } from '../lib/stores/view'
+  import SearchInput from '../lib/components/SearchInput.svelte'
+
+  let searchTerm = ''
+
+  $: filteredAlbums = $albums.filter((a) => {
+    const term = searchTerm.trim().toLowerCase()
+    if (!term) return true
+    return (
+      a.title.toLowerCase().includes(term) ||
+      a.artist_names.some((name) => name.toLowerCase().includes(term))
+    )
+  })
 
   onMount(() => {
     getAlbums()
@@ -18,11 +30,17 @@
     <h2>{$_('menu.albums')}</h2>
   </header>
 
+  {#if $albums.length > 0}
+    <SearchInput bind:value={searchTerm} placeholder={$_('albums.search_placeholder')} />
+  {/if}
+
   {#if $albums.length === 0}
     <p class="empty">{$_('library.empty')}</p>
+  {:else if filteredAlbums.length === 0}
+    <p class="empty">{$_('common.no_results')}</p>
   {:else}
     <div class="grid">
-      {#each $albums as album (album.title)}
+      {#each filteredAlbums as album (album.title)}
         {@const artists = album.artist_names.join(', ')}
         <button class="card" on:click={() => openAlbum(album)}>
           <div class="cover" class:empty={!coverArtSrc(album.cover_art_path)}>

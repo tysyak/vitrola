@@ -18,6 +18,9 @@
     | 'trash'
     | 'refresh'
     | 'tag'
+    | 'search'
+    | 'close'
+    | 'arrow-up'
 </script>
 
 <script lang="ts">
@@ -107,5 +110,14 @@
   {:else if name === 'tag'}
     <path d="M11.5 3.5 20 3.5 20 12 12.5 20.5 3.5 12Z" />
     <circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none" />
+  {:else if name === 'search'}
+    <circle cx="10.5" cy="10.5" r="6.5" />
+    <line x1="15.5" y1="15.5" x2="21" y2="21" />
+  {:else if name === 'close'}
+    <line x1="5" y1="5" x2="19" y2="19" />
+    <line x1="19" y1="5" x2="5" y2="19" />
+  {:else if name === 'arrow-up'}
+    <line x1="12" y1="19" x2="12" y2="6" />
+    <path d="M6 12l6-6 6 6" />
   {/if}
 </svg>

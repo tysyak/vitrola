@@ -5,6 +5,13 @@
   import { artists } from '../lib/stores/library'
   import { coverArtSrc } from '../lib/coverArt'
   import { openArtist } from '../lib/stores/view'
+  import SearchInput from '../lib/components/SearchInput.svelte'
+
+  let searchTerm = ''
+
+  $: filteredArtists = $artists.filter((a) =>
+    a.name.toLowerCase().includes(searchTerm.trim().toLowerCase()),
+  )
 
   onMount(() => {
     getArtists()
@@ -18,11 +25,17 @@
     <h2>{$_('menu.artists')}</h2>
   </header>
 
+  {#if $artists.length > 0}
+    <SearchInput bind:value={searchTerm} placeholder={$_('artists.search_placeholder')} />
+  {/if}
+
   {#if $artists.length === 0}
     <p class="empty">{$_('library.empty')}</p>
+  {:else if filteredArtists.length === 0}
+    <p class="empty">{$_('common.no_results')}</p>
   {:else}
     <div class="grid">
-      {#each $artists as artist (artist.id)}
+      {#each filteredArtists as artist (artist.id)}
         <button class="card" on:click={() => openArtist(artist)}>
           <div class="cover" class:empty={!coverArtSrc(artist.cover_art_path)}>
             {#if coverArtSrc(artist.cover_art_path)}

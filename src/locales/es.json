@@ -22,10 +22,15 @@
     "column_artist": "Artista",
     "column_album": "Álbum",
     "column_format": "Formato",
-    "column_duration": "Duración"
+    "column_duration": "Duración",
+    "search_placeholder": "Buscar canciones..."
+  },
+  "albums": {
+    "search_placeholder": "Buscar álbumes..."
   },
   "artists": {
-    "track_count": "{count, plural, one {1 pista} other {# pistas}}"
+    "track_count": "{count, plural, one {1 pista} other {# pistas}}",
+    "search_placeholder": "Buscar artistas..."
   },
   "devices": {
     "no_devices": "No se detectaron dispositivos",
@@ -108,7 +113,9 @@
     "delete": "Eliminar",
     "move_up": "Subir",
     "move_down": "Bajar",
-    "background_tasks_count": "{count} tareas en curso"
+    "background_tasks_count": "{count} tareas en curso",
+    "no_results": "Sin resultados",
+    "scroll_to_top": "Ir hasta arriba"
   },
   "youtube": {
     "url_placeholder": "Pega una URL de YouTube (video o lista)...",
