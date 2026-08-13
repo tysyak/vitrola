@@ -1,6 +1,7 @@
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::AppError;
+use crate::path_router::config::TemplatesConfig;
 use crate::path_router::template::TrackContext;
 use crate::path_router::{render_template, AppConfig};
 use crate::state::AppState;
@@ -27,6 +28,15 @@ pub fn set_path_config(
     config.save(&config_path(&app)?)?;
     *state.config_mut() = config;
     Ok(())
+}
+
+/// Plantillas de fábrica (ver `config/default_config.toml`), para el botón
+/// "Restaurar predeterminado" de Ajustes — se leen del binario, no de lo
+/// que el usuario tenga guardado, así siempre vuelve al valor de fábrica
+/// aunque ya haya pisado el `config.toml` en disco alguna vez.
+#[tauri::command]
+pub fn get_default_templates() -> TemplatesConfig {
+    AppConfig::defaults().templates
 }
 
 /// Renderiza una plantilla arbitraria contra datos de ejemplo, para que la

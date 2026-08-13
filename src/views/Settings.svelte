@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { _, locale as i18nLocale } from 'svelte-i18n'
   import { open } from '@tauri-apps/plugin-dialog'
   import { setLocale as persistLocale } from '../lib/api/settings'
-  import { getPathConfig, previewPathTemplate, setPathConfig } from '../lib/api/pathRouter'
+  import { getDefaultTemplates, getPathConfig, previewPathTemplate, setPathConfig } from '../lib/api/pathRouter'
   import { getYoutubeDownloadDir } from '../lib/api/youtube'
   import { getOutputDevice, getOutputDevices, setOutputDevice } from '../lib/api/audio'
   import { setTheme, theme, type ThemeName } from '../lib/stores/settings'
@@ -19,6 +19,25 @@
     format_playlist: 'settings.templates.playlist',
     format_mix: 'settings.templates.mix',
   }
+  /** Los placeholders "de fábrica" que documenta cada plantilla (ver
+   * CLAUDE.md, módulo 9) — el motor de renderizado en Rust en realidad
+   * acepta cualquiera de estos en cualquier plantilla, pero limitarlos acá
+   * a los que tienen sentido por tipo evita ofrecer opciones confusas
+   * (p. ej. `playlist_name` dentro de la plantilla de pista suelta). */
+  const templatePlaceholders: Record<TemplateKey, string[]> = {
+    format_album: [
+      'album_artist',
+      'album_title',
+      'album_explicit',
+      'track_volume_num_optional',
+      'album_track_num',
+      'artist_name',
+      'track_title',
+    ],
+    format_track: ['artist_name', 'track_title', 'track_explicit'],
+    format_playlist: ['playlist_name', 'list_pos', 'artist_name', 'track_title'],
+    format_mix: ['mix_name', 'artist_name', 'track_title'],
+  }
 
   let config: AppConfig | null = null
   let previews: Partial<Record<TemplateKey, string>> = {}
@@ -27,6 +46,7 @@
   let effectiveYoutubeDownloadDir = ''
   let outputDevices: OutputDeviceInfo[] = []
   let selectedOutputDevice: string | null = null
+  let templateInputs: Partial<Record<TemplateKey, HTMLInputElement>> = {}
 
   async function refreshPreviews() {
     if (!config) return
@@ -72,6 +92,32 @@
   function resetYoutubeDownloadPath() {
     if (!config) return
     config.paths.youtube_download_path = null
+  }
+
+  /** Inserta `{placeholder}` en el punto donde estaba el cursor (o al
+   * final si el input todavía no tuvo foco) en vez de solo agregarlo al
+   * final — así también sirve para completar una plantilla a medio
+   * escribir sin tener que retocarla a mano. */
+  async function insertPlaceholder(key: TemplateKey, placeholder: string) {
+    if (!config) return
+    const input = templateInputs[key]
+    const current = config.templates[key]
+    const start = input?.selectionStart ?? current.length
+    const end = input?.selectionEnd ?? current.length
+    const token = `{${placeholder}}`
+    config.templates[key] = current.slice(0, start) + token + current.slice(end)
+    await refreshPreviews()
+
+    await tick()
+    input?.focus()
+    const cursor = start + token.length
+    input?.setSelectionRange(cursor, cursor)
+  }
+
+  async function restoreDefaultTemplates() {
+    if (!config) return
+    config.templates = await getDefaultTemplates()
+    await refreshPreviews()
   }
 
   async function save() {
@@ -165,17 +211,27 @@
       </label>
     </fieldset>
 
-    <fieldset>
+    <fieldset class="templates-fieldset">
       <legend>{$_('settings.templates.section')}</legend>
+      <button type="button" class="restore-defaults" on:click={restoreDefaultTemplates}>
+        {$_('settings.templates.restore_defaults')}
+      </button>
       {#each templateKeys as key (key)}
-        <label>
-          {$_(templateLabels[key])}
-          <input
-            type="text"
-            bind:value={config.templates[key]}
-            on:input={refreshPreviews}
-          />
-        </label>
+        <label for={`template-${key}`}>{$_(templateLabels[key])}</label>
+        <div class="placeholder-chips">
+          {#each templatePlaceholders[key] as placeholder (placeholder)}
+            <button type="button" class="chip" on:click={() => insertPlaceholder(key, placeholder)}>
+              {`{${placeholder}}`}
+            </button>
+          {/each}
+        </div>
+        <input
+          id={`template-${key}`}
+          type="text"
+          bind:value={config.templates[key]}
+          bind:this={templateInputs[key]}
+          on:input={refreshPreviews}
+        />
         {#if previews[key]}
           <p class="preview">{$_('settings.templates.preview')}: {previews[key]}</p>
         {/if}
@@ -216,6 +272,35 @@
     font-size: 0.8em;
     opacity: 0.7;
     margin: -0.3rem 0 0.6rem;
+  }
+  .templates-fieldset {
+    position: relative;
+  }
+  .restore-defaults {
+    position: absolute;
+    top: 0.65rem;
+    right: 1rem;
+    font-size: 0.78em;
+    padding: 0.3rem 0.6rem;
+  }
+  .placeholder-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin: 0.3rem 0;
+  }
+  .chip {
+    font-size: 0.76em;
+    font-family: monospace;
+    padding: 0.15rem 0.45rem;
+    background: var(--accent-bg);
+    color: var(--accent);
+    border: none;
+    border-radius: 999px;
+  }
+  .chip:hover {
+    background: var(--accent);
+    color: #fff;
   }
   .path-picker {
     display: flex;

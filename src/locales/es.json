@@ -74,7 +74,8 @@
       "track": "Plantilla de pista",
       "playlist": "Plantilla de playlist",
       "mix": "Plantilla de mix",
-      "preview": "Vista previa"
+      "preview": "Vista previa",
+      "restore_defaults": "Restaurar predeterminado"
     },
     "saved": "Ajustes guardados"
   },

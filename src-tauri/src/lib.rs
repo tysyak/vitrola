@@ -88,6 +88,7 @@ pub fn run() {
       commands::path_router_commands::get_path_config,
       commands::path_router_commands::set_path_config,
       commands::path_router_commands::preview_path_template,
+      commands::path_router_commands::get_default_templates,
       commands::usb_commands::list_usb_devices,
       commands::usb_commands::generate_udev_rule,
       commands::sync_commands::list_sync_targets,
