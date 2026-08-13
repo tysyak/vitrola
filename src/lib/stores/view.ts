@@ -1,5 +1,5 @@
 import { writable } from 'svelte/store'
-import type { AlbumSummary, ArtistSummary } from '../types'
+import type { AlbumSummary, ArtistSummary, PlaylistSummary } from '../types'
 
 export type ViewName =
   | 'library'
@@ -9,6 +9,9 @@ export type ViewName =
   | 'artist-detail'
   | 'devices'
   | 'queue'
+  | 'youtube'
+  | 'playlists'
+  | 'playlist-detail'
   | 'settings'
 
 export const currentView = writable<ViewName>('library')
@@ -22,6 +25,7 @@ export const currentView = writable<ViewName>('library')
  */
 export const selectedAlbum = writable<AlbumSummary | null>(null)
 export const selectedArtist = writable<ArtistSummary | null>(null)
+export const selectedPlaylist = writable<PlaylistSummary | null>(null)
 
 export function openAlbum(album: AlbumSummary) {
   selectedAlbum.set(album)
@@ -31,4 +35,9 @@ export function openAlbum(album: AlbumSummary) {
 export function openArtist(artist: ArtistSummary) {
   selectedArtist.set(artist)
   currentView.set('artist-detail')
+}
+
+export function openPlaylist(playlist: PlaylistSummary) {
+  selectedPlaylist.set(playlist)
+  currentView.set('playlist-detail')
 }

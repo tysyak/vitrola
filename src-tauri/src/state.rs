@@ -1,6 +1,7 @@
-use std::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use rusqlite::Connection;
+use tokio::sync::Notify;
 
 use crate::audio::AudioPlayer;
 use crate::error::TaggingError;
@@ -15,6 +16,10 @@ pub struct AppState {
     pub audio: AudioPlayer,
     pub musicbrainz: MusicBrainzClient,
     pub cover_art_archive: CoverArtArchiveClient,
+    /// Señal para cancelar un análisis de YouTube en curso (module
+    /// YouTube). Un solo slot alcanza: la UI solo permite un "Analizar" a
+    /// la vez (el botón se deshabilita mientras hay uno en vuelo).
+    youtube_probe_cancel: Mutex<Option<Arc<Notify>>>,
 }
 
 impl AppState {
@@ -25,6 +30,7 @@ impl AppState {
             audio: AudioPlayer::spawn(),
             musicbrainz: MusicBrainzClient::new()?,
             cover_art_archive: CoverArtArchiveClient::new()?,
+            youtube_probe_cancel: Mutex::new(None),
         })
     }
 
@@ -46,5 +52,42 @@ impl AppState {
         self.config
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Registra la señal de cancelación del análisis que está por arrancar,
+    /// reemplazando cualquier señal anterior (no debería quedar ninguna
+    /// viva, dado que la UI serializa los análisis, pero por las dudas no
+    /// se acumulan).
+    pub fn start_youtube_probe(&self) -> Arc<Notify> {
+        let notify = Arc::new(Notify::new());
+        *self
+            .youtube_probe_cancel
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = Some(Arc::clone(&notify));
+        notify
+    }
+
+    /// Se llama al terminar el análisis (éxito, error o cancelación) para
+    /// que un `cancel_youtube_probe` tardío no le pegue a un análisis
+    /// distinto que haya arrancado después.
+    pub fn finish_youtube_probe(&self) {
+        *self
+            .youtube_probe_cancel
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    /// Dispara la cancelación del análisis en curso, si hay uno. No hace
+    /// nada si ya terminó — no es un error pedir cancelar algo que ya no
+    /// está corriendo.
+    pub fn cancel_youtube_probe(&self) {
+        if let Some(notify) = self
+            .youtube_probe_cancel
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+        {
+            notify.notify_one();
+        }
     }
 }

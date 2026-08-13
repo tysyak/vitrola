@@ -10,6 +10,9 @@
   import Library from './views/Library.svelte'
   import QueueView from './views/Queue.svelte'
   import Settings from './views/Settings.svelte'
+  import Youtube from './views/Youtube.svelte'
+  import Playlists from './views/Playlists.svelte'
+  import PlaylistDetail from './views/PlaylistDetail.svelte'
 </script>
 
 <div class="app-root">
@@ -33,6 +36,12 @@
         <Devices />
       {:else if $currentView === 'queue'}
         <QueueView />
+      {:else if $currentView === 'youtube'}
+        <Youtube />
+      {:else if $currentView === 'playlists'}
+        <Playlists />
+      {:else if $currentView === 'playlist-detail'}
+        <PlaylistDetail />
       {:else}
         <Settings />
       {/if}

@@ -1,16 +1,39 @@
+<script lang="ts" context="module">
+  import type { IconName } from './Icon.svelte'
+  import type { Track } from '../types'
+
+  export interface TrackRowAction {
+    icon: IconName
+    title: string
+    onClick: (track: Track) => void
+    disabled?: boolean
+  }
+</script>
+
 <script lang="ts">
   import { _ } from 'svelte-i18n'
   import { currentTrack, playbackState, playFromQueue } from '../stores/player'
   import { addToQueue } from '../stores/queue'
   import { coverArtSrc } from '../coverArt'
   import Icon from './Icon.svelte'
-  import type { Track } from '../types'
 
   export let tracks: Track[]
   /** Oculta la columna Álbum cuando ya estamos dentro del detalle de un álbum. */
   export let showAlbumColumn = true
   /** Oculta la columna Artista cuando ya estamos dentro del detalle de un artista. */
   export let showArtistColumn = true
+  /**
+   * Reemplaza el comportamiento por defecto de "armar la cola y reproducir"
+   * — usado por la sección de YouTube para abrir un `<video>` en vez de
+   * encolar los ítems descargados en modo video (ver `isVideoTrack`).
+   */
+  export let onPlay: ((track: Track, index: number) => void) | null = null
+  /**
+   * Botones extra por fila más allá de reproducir/encolar (ver
+   * `TrackRowAction`) — usado por la sección de YouTube para
+   * verificar/eliminar/editar tags de un ítem descargado.
+   */
+  export let extraActions: (track: Track) => TrackRowAction[] = () => []
 
   function formatDuration(seconds: number | null): string {
     if (seconds === null) return '—'
@@ -28,8 +51,12 @@
     // Clic en la carátula/miniatura de una fila arma la cola con la lista
     // completa que se está viendo, empezando en esa pista — así
     // Siguiente/Anterior tienen algo por donde moverse.
-    const index = tracks.findIndex((t) => t.id === track.id)
-    playFromQueue(tracks, index === -1 ? 0 : index)
+    const index = tracks.findIndex((t) => t.id === track.id && t.origin === track.origin)
+    if (onPlay) {
+      onPlay(track, index === -1 ? 0 : index)
+    } else {
+      playFromQueue(tracks, index === -1 ? 0 : index)
+    }
   }
 
   function handleAddToQueue(track: Track) {
@@ -56,10 +83,11 @@
       </tr>
     </thead>
     <tbody>
-      {#each tracks as track (track.id)}
+      {#each tracks as track (`${track.origin}-${track.id}`)}
         {@const cover = coverArtSrc(track.cover_art_path)}
-        {@const isLoadingThis = $currentTrack?.id === track.id && $playbackState === 'Loading'}
-        <tr class:playing={$currentTrack?.id === track.id}>
+        {@const isCurrent = $currentTrack?.id === track.id && $currentTrack?.origin === track.origin}
+        {@const isLoadingThis = isCurrent && $playbackState === 'Loading'}
+        <tr class:playing={isCurrent}>
           <td class="row-actions">
             <button
               class="thumb"
@@ -86,6 +114,16 @@
             >
               +
             </button>
+            {#each extraActions(track) as action (action.title)}
+              <button
+                class="remove-button"
+                disabled={action.disabled}
+                on:click={() => action.onClick(track)}
+                title={action.title}
+              >
+                <Icon name={action.icon} size={14} />
+              </button>
+            {/each}
           </td>
           <td>{track.title}</td>
           {#if showArtistColumn}
@@ -187,6 +225,23 @@
     padding: 0.2rem 0.5rem;
     line-height: 1;
     flex-shrink: 0;
+  }
+  .remove-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.2rem 0.4rem;
+    flex-shrink: 0;
+    color: var(--text);
+    opacity: 0.6;
+  }
+  .remove-button:hover:not(:disabled) {
+    opacity: 1;
+    color: var(--accent);
+  }
+  .remove-button:disabled {
+    opacity: 0.3;
+    cursor: default;
   }
   .empty {
     color: var(--text);

@@ -1,5 +1,5 @@
-<script lang="ts">
-  export let name:
+<script lang="ts" context="module">
+  export type IconName =
     | 'songs'
     | 'albums'
     | 'artists'
@@ -13,6 +13,15 @@
     | 'stop'
     | 'volume'
     | 'volume-mute'
+    | 'youtube'
+    | 'playlists'
+    | 'trash'
+    | 'refresh'
+    | 'tag'
+</script>
+
+<script lang="ts">
+  export let name: IconName
   export let size = 18
 </script>
 
@@ -75,5 +84,28 @@
     <path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor" stroke="none" />
     <line x1="16" y1="9" x2="21" y2="15" />
     <line x1="21" y1="9" x2="16" y2="15" />
+  {:else if name === 'youtube'}
+    <rect x="2.5" y="5.5" width="19" height="13" rx="3.5" />
+    <path d="M10.5 9.3v5.4l5-2.7Z" fill="currentColor" stroke="none" />
+  {:else if name === 'playlists'}
+    <line x1="4" y1="6" x2="15" y2="6" />
+    <line x1="4" y1="12" x2="15" y2="12" />
+    <line x1="4" y1="18" x2="11" y2="18" />
+    <circle cx="19" cy="15.5" r="2.6" />
+    <line x1="21.6" y1="15.5" x2="21.6" y2="8" />
+    <path d="M21.6 8 18.5 9v2" />
+  {:else if name === 'trash'}
+    <path d="M4 7h16" />
+    <path d="M9 7V4.5h6V7" />
+    <path d="M6 7l1 13h10l1-13" />
+    <line x1="10" y1="10.5" x2="10" y2="17" />
+    <line x1="14" y1="10.5" x2="14" y2="17" />
+  {:else if name === 'refresh'}
+    <path d="M4 12a8 8 0 0 1 14-5.2M20 12a8 8 0 0 1-14 5.2" />
+    <path d="M18 3v4h-4" />
+    <path d="M6 21v-4h4" />
+  {:else if name === 'tag'}
+    <path d="M11.5 3.5 20 3.5 20 12 12.5 20.5 3.5 12Z" />
+    <circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none" />
   {/if}
 </svg>

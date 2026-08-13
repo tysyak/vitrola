@@ -33,6 +33,14 @@ export interface ArtistSummary {
   cover_art_path: string | null
 }
 
+/**
+ * `tracks.id` (biblioteca local) y `youtube_tracks.id` (module YouTube) son
+ * autoincrementales independientes: un id=5 local y un id=5 de YouTube
+ * coexisten. Cualquier comparación de "¿es esta la pista sonando/en esta
+ * fila?" debe usar `(id, origin)`, nunca solo `id`.
+ */
+export type TrackOrigin = 'local' | 'youtube'
+
 export interface Track {
   id: number
   file_path: string
@@ -47,6 +55,9 @@ export interface Track {
   artist_name: string | null
   album_title: string | null
   cover_art_path: string | null
+  origin: TrackOrigin
+  /** `video_id` de YouTube para pistas de ese origen; `null` en pistas locales. */
+  video_id: string | null
 }
 
 export interface Device {
@@ -77,6 +88,9 @@ export interface UsbDeviceInfo {
 export interface PathsConfig {
   download_base_path: string
   path_binary_ffmpeg: string
+  path_binary_ytdlp: string
+  /** `null` = usa la caché del sistema (ver youtube::cache). */
+  youtube_download_path: string | null
 }
 
 export interface TemplatesConfig {
@@ -109,4 +123,46 @@ export interface MusicBrainzRecording {
 export interface AppErrorPayload {
   code: string
   message: string
+}
+
+export type DownloadMode = 'audio' | 'video'
+
+/** Forma de YoutubeVideoInfo (ver youtube::probe). */
+export interface YoutubeVideoInfo {
+  video_id: string
+  title: string
+  uploader: string | null
+  duration_seconds: number | null
+  thumbnail_url: string | null
+  /** Vacío para entradas de una lista (yt-dlp las resuelve "flat"). */
+  tags: string[]
+}
+
+/** Forma de YoutubeProbeResult (ver youtube::probe): distingue video suelto de lista. */
+export type YoutubeProbeResult =
+  | ({ kind: 'video' } & YoutubeVideoInfo)
+  | { kind: 'playlist'; title: string; entries: YoutubeVideoInfo[] }
+
+export interface Playlist {
+  id: number
+  name: string
+  tags: string[]
+}
+
+/** Forma que devuelve `get_playlists` (ver db::queries::list_playlists). */
+export interface PlaylistSummary {
+  id: number
+  name: string
+  tags: string[]
+  item_count: number
+}
+
+/**
+ * Una fila de la playlist ya resuelta a su `Track` real, con el id de la
+ * fila (`item_id`) aparte del id de la pista referenciada — necesario para
+ * quitar/reordenar un ítem puntual (ver db::models::PlaylistItemTrack).
+ */
+export interface PlaylistItemTrack {
+  item_id: number
+  track: Track
 }

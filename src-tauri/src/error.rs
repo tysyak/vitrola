@@ -168,6 +168,67 @@ impl ErrorCode for AudioError {
 }
 
 #[derive(Debug, thiserror::Error)]
+pub enum YoutubeError {
+    #[error("error de E/S al invocar yt-dlp: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("no se encontró el binario de yt-dlp en la ruta configurada")]
+    YtdlpNotFound,
+    #[error("yt-dlp terminó con error: {0}")]
+    YtdlpFailed(String),
+    #[error("no se pudo interpretar la respuesta de yt-dlp: {0}")]
+    Parse(String),
+    #[error("URL de YouTube inválida o no soportada")]
+    InvalidUrl,
+    #[error("el video ya no está disponible en YouTube")]
+    VideoUnavailable,
+    #[error("yt-dlp tardó demasiado en responder")]
+    Timeout,
+    #[error("el usuario canceló la operación")]
+    Cancelled,
+    #[error("error de base de datos en el módulo de YouTube: {0}")]
+    Db(#[from] DbError),
+    #[error("error de red al descargar la miniatura: {0}")]
+    Http(#[from] reqwest::Error),
+}
+
+impl ErrorCode for YoutubeError {
+    fn code(&self) -> &'static str {
+        match self {
+            YoutubeError::Io(_) => "ERR_YOUTUBE_IO",
+            YoutubeError::YtdlpNotFound => "ERR_YOUTUBE_YTDLP_NOT_FOUND",
+            YoutubeError::YtdlpFailed(_) => "ERR_YOUTUBE_YTDLP_FAILED",
+            YoutubeError::Parse(_) => "ERR_YOUTUBE_PARSE",
+            YoutubeError::InvalidUrl => "ERR_YOUTUBE_INVALID_URL",
+            YoutubeError::VideoUnavailable => "ERR_YOUTUBE_VIDEO_UNAVAILABLE",
+            YoutubeError::Timeout => "ERR_YOUTUBE_TIMEOUT",
+            YoutubeError::Cancelled => "ERR_YOUTUBE_CANCELLED",
+            YoutubeError::Db(_) => "ERR_YOUTUBE_DB",
+            YoutubeError::Http(_) => "ERR_YOUTUBE_HTTP",
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PlaylistError {
+    #[error("error de base de datos en el módulo de playlists: {0}")]
+    Db(#[from] DbError),
+    #[error("ya existe una lista de reproducción con ese nombre")]
+    DuplicateName,
+    #[error("la lista de reproducción no existe")]
+    NotFound,
+}
+
+impl ErrorCode for PlaylistError {
+    fn code(&self) -> &'static str {
+        match self {
+            PlaylistError::Db(_) => "ERR_PLAYLIST_DB",
+            PlaylistError::DuplicateName => "ERR_PLAYLIST_DUPLICATE_NAME",
+            PlaylistError::NotFound => "ERR_PLAYLIST_NOT_FOUND",
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
 pub enum TaggingError {
     #[error("error al leer/escribir tags: {0}")]
     Lofty(String),
@@ -206,6 +267,10 @@ pub enum AppError {
     Audio(#[from] AudioError),
     #[error(transparent)]
     Tagging(#[from] TaggingError),
+    #[error(transparent)]
+    Youtube(#[from] YoutubeError),
+    #[error(transparent)]
+    Playlist(#[from] PlaylistError),
 }
 
 impl ErrorCode for AppError {
@@ -219,6 +284,8 @@ impl ErrorCode for AppError {
             AppError::Transcode(e) => e.code(),
             AppError::Audio(e) => e.code(),
             AppError::Tagging(e) => e.code(),
+            AppError::Youtube(e) => e.code(),
+            AppError::Playlist(e) => e.code(),
         }
     }
 }
@@ -245,6 +312,8 @@ pub enum StatusCode {
     ImportProgress,
     ImportComplete,
     TranscodeComplete,
+    YoutubeDownloadStarted,
+    YoutubeDownloadComplete,
 }
 
 impl StatusCode {
@@ -256,6 +325,8 @@ impl StatusCode {
             StatusCode::ImportProgress => "IMPORT_PROGRESS",
             StatusCode::ImportComplete => "IMPORT_COMPLETE",
             StatusCode::TranscodeComplete => "TRANSCODE_COMPLETE",
+            StatusCode::YoutubeDownloadStarted => "YOUTUBE_DOWNLOAD_STARTED",
+            StatusCode::YoutubeDownloadComplete => "YOUTUBE_DOWNLOAD_COMPLETE",
         }
     }
 }
@@ -277,6 +348,11 @@ mod tests {
             AppError::from(UsbError::UdevPermissionDenied).code(),
             "ERR_UDEV_PERMISSION_DENIED"
         );
+        assert_eq!(
+            AppError::from(YoutubeError::VideoUnavailable).code(),
+            "ERR_YOUTUBE_VIDEO_UNAVAILABLE"
+        );
+        assert_eq!(AppError::from(YoutubeError::Timeout).code(), "ERR_YOUTUBE_TIMEOUT");
     }
 
     #[test]
@@ -302,6 +378,8 @@ mod tests {
             StatusCode::ImportProgress,
             StatusCode::ImportComplete,
             StatusCode::TranscodeComplete,
+            StatusCode::YoutubeDownloadStarted,
+            StatusCode::YoutubeDownloadComplete,
         ];
         for status in all {
             let s = status.as_str();

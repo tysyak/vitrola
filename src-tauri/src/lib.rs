@@ -11,6 +11,7 @@ pub mod tagging;
 pub mod test_support;
 pub mod transcode;
 pub mod usb;
+pub mod youtube;
 
 use tauri::Manager;
 
@@ -95,6 +96,26 @@ pub fn run() {
       commands::tagging_commands::write_tags,
       commands::tagging_commands::fetch_musicbrainz_metadata,
       commands::tagging_commands::fetch_cover_art,
+      commands::youtube_commands::probe_youtube_url,
+      commands::youtube_commands::cancel_youtube_probe,
+      commands::youtube_commands::get_youtube_preview_url,
+      commands::youtube_commands::download_youtube_track,
+      commands::youtube_commands::get_youtube_tracks,
+      commands::youtube_commands::get_youtube_download_dir,
+      commands::youtube_commands::delete_youtube_track,
+      commands::youtube_commands::check_youtube_track_availability,
+      commands::youtube_commands::get_video_tags,
+      commands::youtube_commands::set_video_tags,
+      commands::playlist_commands::create_playlist,
+      commands::playlist_commands::get_playlists,
+      commands::playlist_commands::get_playlist,
+      commands::playlist_commands::get_playlist_tracks,
+      commands::playlist_commands::get_playlist_items,
+      commands::playlist_commands::add_track_to_playlist,
+      commands::playlist_commands::remove_playlist_item,
+      commands::playlist_commands::reorder_playlist_items,
+      commands::playlist_commands::set_playlist_tags,
+      commands::playlist_commands::delete_playlist,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

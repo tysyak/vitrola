@@ -33,6 +33,17 @@
   </div>
 
   <div class="group">
+    <button class:active={isActive('playlists', 'playlist-detail')} on:click={() => go('playlists')}>
+      <Icon name="playlists" />
+      {$_('menu.playlists')}
+    </button>
+    <button class:active={isActive('youtube')} on:click={() => go('youtube')}>
+      <Icon name="youtube" />
+      {$_('menu.youtube')}
+    </button>
+  </div>
+
+  <div class="group">
     <button class:active={isActive('queue')} on:click={() => go('queue')}>
       <Icon name="queue" />
       {$_('player.queue')}

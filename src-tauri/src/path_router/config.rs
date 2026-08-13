@@ -6,10 +6,27 @@ use crate::error::PathRouterError;
 
 const DEFAULT_CONFIG_TOML: &str = include_str!("../../config/default_config.toml");
 
+fn default_ytdlp_binary() -> String {
+    "yt-dlp".to_string()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PathsConfig {
     pub download_base_path: String,
     pub path_binary_ffmpeg: String,
+    /// Añadido después del primer lanzamiento de la app: un `config.toml`
+    /// guardado en disco antes de esta versión no lo tiene, y sin este
+    /// default esa config dejaría de poder cargarse (`PathRouterError::TomlDe`)
+    /// en vez de simplemente asumir el binario del `PATH`.
+    #[serde(default = "default_ytdlp_binary")]
+    pub path_binary_ytdlp: String,
+    /// `None` (el default) = usa la caché del sistema
+    /// (`~/.cache/vitrola/youtube`, ver `youtube::cache`). Igual que
+    /// `path_binary_ytdlp`, un `config.toml` guardado antes de que este
+    /// campo existiera no lo tiene, así que también necesita un default
+    /// explícito para no romper la carga de configs viejas.
+    #[serde(default)]
+    pub youtube_download_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,7 +89,9 @@ impl AppConfig {
 
 /// `toml`/`serde` no expanden `~`; se resuelve a mano contra el home real
 /// del usuario (vía `directories`), ya que ningún crate del stack lo cubre.
-fn expand_tilde(path: &str) -> PathBuf {
+/// `pub(crate)` porque `youtube::cache` también la necesita para la ruta de
+/// descargas configurable.
+pub(crate) fn expand_tilde(path: &str) -> PathBuf {
     let home = directories::UserDirs::new().map(|u| u.home_dir().to_path_buf());
     match (path, home) {
         ("~", Some(home)) => home,
@@ -96,6 +115,35 @@ mod tests {
         assert!(cfg.templates.format_playlist.contains("{playlist_name}"));
         assert!(cfg.templates.format_mix.contains("{mix_name}"));
         assert_eq!(cfg.delimiters.filename_delimiter_artist, ", ");
+    }
+
+    #[test]
+    fn a_config_saved_before_path_binary_ytdlp_existed_still_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            r#"
+[paths]
+download_base_path = "~/Music/Vitrola"
+path_binary_ffmpeg = "ffmpeg"
+
+[templates]
+format_album = "{album_artist}/{album_title}"
+format_track = "Tracks/{artist_name} - {track_title}"
+format_playlist = "Playlists/{playlist_name}/{list_pos}"
+format_mix = "Mix/{mix_name}"
+
+[delimiters]
+filename_delimiter_artist = ", "
+filename_delimiter_album_artist = ", "
+"#,
+        )
+        .unwrap();
+
+        let cfg = AppConfig::load_or_create(&path).unwrap();
+        assert_eq!(cfg.paths.path_binary_ytdlp, "yt-dlp");
+        assert_eq!(cfg.paths.youtube_download_path, None);
     }
 
     #[test]

@@ -8,7 +8,9 @@
     "albums": "Álbumes",
     "artists": "Artistas",
     "devices": "Dispositivos",
-    "settings": "Ajustes"
+    "settings": "Ajustes",
+    "playlists": "Listas de reproducción",
+    "youtube": "YouTube"
   },
   "library": {
     "import_button": "Importar biblioteca",
@@ -43,13 +45,18 @@
     },
     "theme": {
       "label": "Tema",
+      "system": "Igual que el sistema",
       "dark": "Oscuro",
       "light": "Claro"
     },
     "paths": {
       "section": "Rutas",
       "download_base_path": "Ruta base de la biblioteca",
-      "ffmpeg_binary": "Ruta del ejecutable FFmpeg"
+      "ffmpeg_binary": "Ruta del ejecutable FFmpeg",
+      "ytdlp_binary": "Ruta del ejecutable yt-dlp",
+      "youtube_download_path": "Carpeta de descargas de YouTube",
+      "choose_folder": "Elegir carpeta...",
+      "reset_default": "Usar la de por defecto"
     },
     "templates": {
       "section": "Plantillas de rutas",
@@ -95,6 +102,66 @@
     "cancel": "Cancelar",
     "save": "Guardar",
     "close": "Cerrar",
-    "back": "Volver"
+    "back": "Volver",
+    "add": "Agregar",
+    "remove": "Quitar",
+    "delete": "Eliminar",
+    "move_up": "Subir",
+    "move_down": "Bajar",
+    "background_tasks_count": "{count} tareas en curso"
+  },
+  "youtube": {
+    "url_placeholder": "Pega una URL de YouTube (video o lista)...",
+    "analyze_button": "Analizar",
+    "analyzing": "Analizando...",
+    "mode_audio": "Solo audio",
+    "mode_video": "Video",
+    "quality_label": "Calidad",
+    "quality_best": "Mejor disponible",
+    "download_button": "Descargar",
+    "download_selected_button": "Descargar seleccionados ({count})",
+    "downloading": "Descargando...",
+    "downloading_task": "Descargando: {title}",
+    "downloaded_section": "Descargado",
+    "empty": "Todavía no descargaste nada de YouTube",
+    "playlist_entries": "{count} videos en la lista",
+    "select_all": "Seleccionar todos",
+    "deselect_all": "Deseleccionar todos",
+    "disclaimer": "Uso personal únicamente: respeta los Términos de Servicio de YouTube y los derechos de autor del contenido que descargues.",
+    "play_video": "Reproducir video",
+    "preview": "Preoír",
+    "verify_availability": "Verificar disponibilidad",
+    "verifying": "Verificando...",
+    "confirm_remove_unavailable": "\"{title}\" ya no está disponible en YouTube. ¿Eliminarla de tu biblioteca?",
+    "edit_tags": "Editar tags",
+    "add_to_playlist": "Agregar a una lista",
+    "search_downloaded_placeholder": "Buscar en lo descargado...",
+    "errors": {
+      "ytdlp_not_found": "No se encontró yt-dlp. Revisa la ruta configurada en Ajustes.",
+      "ytdlp_failed": "yt-dlp no pudo completar la operación.",
+      "parse": "No se pudo interpretar la respuesta de YouTube.",
+      "invalid_url": "Esa URL no es válida.",
+      "video_unavailable": "Ese video ya no está disponible en YouTube.",
+      "timeout": "yt-dlp tardó demasiado en responder. Si es una lista muy larga o un Mix/Radio autogenerado, prueba con un video suelto."
+    }
+  },
+  "playlists": {
+    "create_button": "Nueva lista",
+    "name_label": "Nombre",
+    "name_placeholder": "Nombre de la lista",
+    "tags_label": "Tags (separados por coma)",
+    "tags_placeholder": "rock, favoritas, 2026...",
+    "empty": "Todavía no creaste ninguna lista de reproducción",
+    "item_count": "{count, plural, one {1 pista} other {# pistas}}",
+    "play_all": "Reproducir todo",
+    "add_track_button": "Agregar pista",
+    "add_from_library": "Desde la biblioteca",
+    "add_from_youtube": "Desde YouTube",
+    "delete_playlist": "Eliminar lista",
+    "confirm_delete": "¿Eliminar esta lista de reproducción? Las pistas no se borran, solo la lista.",
+    "errors": {
+      "duplicate_name": "Ya existe una lista de reproducción con ese nombre.",
+      "not_found": "La lista de reproducción no existe."
+    }
   }
 }

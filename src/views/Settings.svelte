@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { _, locale as i18nLocale } from 'svelte-i18n'
+  import { open } from '@tauri-apps/plugin-dialog'
   import { setLocale as persistLocale } from '../lib/api/settings'
   import { getPathConfig, previewPathTemplate, setPathConfig } from '../lib/api/pathRouter'
+  import { getYoutubeDownloadDir } from '../lib/api/youtube'
   import { setTheme, theme } from '../lib/stores/settings'
   import { errorKeyFrom } from '../lib/errorMap'
   import type { AppConfig } from '../lib/types'
@@ -20,6 +22,7 @@
   let previews: Partial<Record<TemplateKey, string>> = {}
   let errorKey: string | null = null
   let saved = false
+  let effectiveYoutubeDownloadDir = ''
 
   async function refreshPreviews() {
     if (!config) return
@@ -34,12 +37,25 @@
   async function refresh() {
     config = await getPathConfig()
     await refreshPreviews()
+    effectiveYoutubeDownloadDir = await getYoutubeDownloadDir().catch(() => '')
   }
 
   async function onLocaleChange(event: Event) {
     const value = (event.currentTarget as HTMLSelectElement).value
     await persistLocale(value)
     i18nLocale.set(value)
+  }
+
+  async function pickYoutubeDownloadPath() {
+    if (!config) return
+    const selected = await open({ directory: true, multiple: false })
+    if (!selected || Array.isArray(selected)) return
+    config.paths.youtube_download_path = selected
+  }
+
+  function resetYoutubeDownloadPath() {
+    if (!config) return
+    config.paths.youtube_download_path = null
   }
 
   async function save() {
@@ -49,6 +65,7 @@
     try {
       await setPathConfig(config)
       await refreshPreviews()
+      effectiveYoutubeDownloadDir = await getYoutubeDownloadDir().catch(() => '')
       saved = true
     } catch (err) {
       errorKey = errorKeyFrom(err)
@@ -75,7 +92,14 @@
 
   <fieldset>
     <legend>{$_('settings.theme.label')}</legend>
-    <select value={$theme} on:change={(e) => setTheme((e.currentTarget as HTMLSelectElement).value === 'light' ? 'light' : 'dark')}>
+    <select
+      value={$theme}
+      on:change={(e) => {
+        const value = (e.currentTarget as HTMLSelectElement).value
+        setTheme(value === 'light' || value === 'system' ? value : 'dark')
+      }}
+    >
+      <option value="system">{$_('settings.theme.system')}</option>
       <option value="dark">{$_('settings.theme.dark')}</option>
       <option value="light">{$_('settings.theme.light')}</option>
     </select>
@@ -91,6 +115,20 @@
       <label>
         {$_('settings.paths.ffmpeg_binary')}
         <input type="text" bind:value={config.paths.path_binary_ffmpeg} />
+      </label>
+      <label>
+        {$_('settings.paths.ytdlp_binary')}
+        <input type="text" bind:value={config.paths.path_binary_ytdlp} />
+      </label>
+      <label>
+        {$_('settings.paths.youtube_download_path')}
+        <div class="path-picker">
+          <input type="text" value={config.paths.youtube_download_path ?? effectiveYoutubeDownloadDir} readonly />
+          <button type="button" on:click={pickYoutubeDownloadPath}>{$_('settings.paths.choose_folder')}</button>
+          {#if config.paths.youtube_download_path}
+            <button type="button" on:click={resetYoutubeDownloadPath}>{$_('settings.paths.reset_default')}</button>
+          {/if}
+        </div>
       </label>
     </fieldset>
 
@@ -145,6 +183,21 @@
     font-size: 0.8em;
     opacity: 0.7;
     margin: -0.3rem 0 0.6rem;
+  }
+  .path-picker {
+    display: flex;
+    gap: 0.4rem;
+    margin-top: 0.2rem;
+  }
+  .path-picker input {
+    width: auto;
+    flex-grow: 1;
+    margin-top: 0;
+    opacity: 0.8;
+  }
+  .path-picker button {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
   .saved {
     margin-left: 0.6rem;

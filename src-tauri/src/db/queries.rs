@@ -1,8 +1,11 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::error::DbError;
+use crate::error::{DbError, PlaylistError};
 
-use super::models::{Album, AlbumSummary, Artist, ArtistSummary, Device, NewTrack, Track};
+use super::models::{
+    Album, AlbumSummary, Artist, ArtistSummary, Device, DownloadMode, NewTrack, Playlist,
+    PlaylistItemTrack, PlaylistSummary, Track, TrackOrigin,
+};
 
 // ---------------------------------------------------------------------
 // app_settings
@@ -325,7 +328,407 @@ fn row_to_track(row: &rusqlite::Row) -> rusqlite::Result<Track> {
         artist_name: row.get(9)?,
         album_title: row.get(10)?,
         cover_art_path: row.get(11)?,
+        origin: TrackOrigin::Local,
+        video_id: None,
     })
+}
+
+// ---------------------------------------------------------------------
+// youtube_tracks (module YouTube)
+// ---------------------------------------------------------------------
+
+/// Datos de una pista de YouTube ya descargada, tal como los produce
+/// `youtube::download::download_track` antes de insertarla.
+pub struct NewYoutubeTrack<'a> {
+    pub video_id: &'a str,
+    pub title: &'a str,
+    pub uploader: Option<&'a str>,
+    pub duration_seconds: Option<i32>,
+    pub thumbnail_path: Option<&'a str>,
+    pub mode: DownloadMode,
+    pub quality: &'a str,
+    pub local_cache_path: &'a str,
+    pub source_url: &'a str,
+}
+
+fn download_mode_str(mode: DownloadMode) -> &'static str {
+    match mode {
+        DownloadMode::Audio => "audio",
+        DownloadMode::Video => "video",
+    }
+}
+
+/// Inserta la pista o, si ya existía la misma (video_id, mode, quality),
+/// actualiza sus metadatos — mismo criterio de idempotencia que
+/// [`upsert_track`], para no duplicar filas al re-descargar un video ya
+/// cacheado con el mismo modo/calidad.
+pub fn insert_youtube_track(conn: &Connection, t: &NewYoutubeTrack) -> Result<i64, DbError> {
+    let mode = download_mode_str(t.mode);
+    conn.execute(
+        "INSERT INTO youtube_tracks
+            (video_id, title, uploader, duration_seconds, thumbnail_path, mode, quality, local_cache_path, source_url)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(video_id, mode, quality) DO UPDATE SET
+            title = excluded.title,
+            uploader = excluded.uploader,
+            duration_seconds = excluded.duration_seconds,
+            thumbnail_path = excluded.thumbnail_path,
+            local_cache_path = excluded.local_cache_path,
+            source_url = excluded.source_url",
+        params![
+            t.video_id,
+            t.title,
+            t.uploader,
+            t.duration_seconds,
+            t.thumbnail_path,
+            mode,
+            t.quality,
+            t.local_cache_path,
+            t.source_url,
+        ],
+    )?;
+    conn.query_row(
+        "SELECT id FROM youtube_tracks WHERE video_id = ?1 AND mode = ?2 AND quality = ?3",
+        params![t.video_id, mode, t.quality],
+        |row| row.get(0),
+    )
+    .map_err(DbError::from)
+}
+
+const YOUTUBE_TRACK_SELECT: &str =
+    "SELECT id, local_cache_path, title, uploader, duration_seconds, thumbnail_path, video_id FROM youtube_tracks";
+
+/// Aplana una fila de `youtube_tracks` al mismo shape [`Track`] que usa el
+/// resto de la UI (`TrackTable`, cola de reproducción, MPRIS) — ver la nota
+/// de diseño sobre `origin` en `db::models`. El "formato" se deriva de la
+/// extensión real del archivo cacheado, ya que `youtube_tracks` no guarda
+/// un contenedor explícito.
+fn row_to_youtube_track_as_track(row: &rusqlite::Row) -> rusqlite::Result<Track> {
+    let local_cache_path: String = row.get(1)?;
+    let format = std::path::Path::new(&local_cache_path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("?")
+        .to_string();
+    Ok(Track {
+        id: row.get(0)?,
+        file_path: local_cache_path,
+        file_hash: String::new(),
+        format,
+        title: row.get(2)?,
+        album_id: None,
+        genre_id: None,
+        track_number: None,
+        duration_seconds: row.get(4)?,
+        artist_name: row.get(3)?,
+        album_title: None,
+        cover_art_path: row.get(5)?,
+        origin: TrackOrigin::Youtube,
+        video_id: row.get(6)?,
+    })
+}
+
+pub fn get_track_by_id(conn: &Connection, id: i64) -> Result<Option<Track>, DbError> {
+    conn.query_row(
+        &format!("{TRACK_SELECT_WITH_METADATA} WHERE t.id = ?1"),
+        params![id],
+        row_to_track,
+    )
+    .optional()
+    .map_err(DbError::from)
+}
+
+pub fn get_youtube_track_by_id(conn: &Connection, id: i64) -> Result<Option<Track>, DbError> {
+    conn.query_row(
+        &format!("{YOUTUBE_TRACK_SELECT} WHERE id = ?1"),
+        params![id],
+        row_to_youtube_track_as_track,
+    )
+    .optional()
+    .map_err(DbError::from)
+}
+
+pub fn list_youtube_tracks(conn: &Connection) -> Result<Vec<Track>, DbError> {
+    let mut stmt = conn.prepare(&format!("{YOUTUBE_TRACK_SELECT} ORDER BY added_at DESC"))?;
+    let rows = stmt.query_map([], row_to_youtube_track_as_track)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+}
+
+/// Ruta cacheada (pista + miniatura, si la tiene) de una pista de YouTube,
+/// para que el comando pueda borrar los archivos junto con la fila.
+pub fn get_youtube_track_cache_paths(
+    conn: &Connection,
+    id: i64,
+) -> Result<Option<(String, Option<String>)>, DbError> {
+    conn.query_row(
+        "SELECT local_cache_path, thumbnail_path FROM youtube_tracks WHERE id = ?1",
+        params![id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
+    .map_err(DbError::from)
+}
+
+pub fn delete_youtube_track(conn: &Connection, id: i64) -> Result<(), DbError> {
+    conn.execute("DELETE FROM youtube_tracks WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+/// URL original con la que se descargó la pista, para poder volver a
+/// consultarle a yt-dlp si el video sigue disponible (ver
+/// `commands::youtube_commands::check_youtube_track_availability`).
+pub fn get_youtube_track_source_url(conn: &Connection, id: i64) -> Result<Option<String>, DbError> {
+    conn.query_row(
+        "SELECT source_url FROM youtube_tracks WHERE id = ?1",
+        params![id],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(DbError::from)
+}
+
+// ---------------------------------------------------------------------
+// tags / video_tags / playlists
+// ---------------------------------------------------------------------
+
+pub fn get_or_create_tag(conn: &Connection, name: &str) -> Result<i64, DbError> {
+    conn.execute(
+        "INSERT INTO tags (name) VALUES (?1) ON CONFLICT(name) DO NOTHING",
+        params![name],
+    )?;
+    conn.query_row("SELECT id FROM tags WHERE name = ?1", params![name], |row| {
+        row.get(0)
+    })
+    .map_err(DbError::from)
+}
+
+/// Tags de un video de YouTube, keyed por `video_id` (no por
+/// `youtube_tracks.id` — ver la nota de diseño en la migración 003).
+pub fn get_video_tags(conn: &Connection, video_id: &str) -> Result<Vec<String>, DbError> {
+    let mut stmt = conn.prepare(
+        "SELECT t.name FROM tags t
+         JOIN video_tags vt ON vt.tag_id = t.id
+         WHERE vt.video_id = ?1
+         ORDER BY t.name",
+    )?;
+    let rows = stmt.query_map(params![video_id], |row| row.get::<_, String>(0))?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+}
+
+/// Reemplaza el set completo de tags de un video. Se llama una vez al
+/// terminar de descargarlo (precargados desde los keywords de yt-dlp, ver
+/// `youtube::download::DownloadedMedia::tags`) y cada vez que el usuario
+/// los edita a mano.
+pub fn set_video_tags(conn: &Connection, video_id: &str, tags: &[String]) -> Result<(), DbError> {
+    conn.execute("DELETE FROM video_tags WHERE video_id = ?1", params![video_id])?;
+    for tag in tags {
+        let trimmed = tag.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let tag_id = get_or_create_tag(conn, trimmed)?;
+        conn.execute(
+            "INSERT OR IGNORE INTO video_tags (video_id, tag_id) VALUES (?1, ?2)",
+            params![video_id, tag_id],
+        )?;
+    }
+    Ok(())
+}
+
+fn list_playlist_tags(conn: &Connection, playlist_id: i64) -> Result<Vec<String>, DbError> {
+    let mut stmt = conn.prepare(
+        "SELECT t.name FROM tags t
+         JOIN playlist_tags pt ON pt.tag_id = t.id
+         WHERE pt.playlist_id = ?1
+         ORDER BY t.name",
+    )?;
+    let rows = stmt.query_map(params![playlist_id], |row| row.get::<_, String>(0))?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(DbError::from)
+}
+
+/// Reemplaza el set completo de tags de una playlist. Nombres vacíos (tras
+/// recortar espacios) se ignoran en vez de crear un tag `""`.
+pub fn set_playlist_tags(conn: &Connection, playlist_id: i64, tags: &[String]) -> Result<(), DbError> {
+    conn.execute(
+        "DELETE FROM playlist_tags WHERE playlist_id = ?1",
+        params![playlist_id],
+    )?;
+    for tag in tags {
+        let trimmed = tag.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let tag_id = get_or_create_tag(conn, trimmed)?;
+        conn.execute(
+            "INSERT OR IGNORE INTO playlist_tags (playlist_id, tag_id) VALUES (?1, ?2)",
+            params![playlist_id, tag_id],
+        )?;
+    }
+    Ok(())
+}
+
+fn map_playlist_constraint_violation(e: rusqlite::Error) -> PlaylistError {
+    if let rusqlite::Error::SqliteFailure(ref err, _) = e {
+        if err.code == rusqlite::ErrorCode::ConstraintViolation {
+            return PlaylistError::DuplicateName;
+        }
+    }
+    PlaylistError::Db(DbError::from(e))
+}
+
+/// Crea la playlist (nombre obligatorio y único — normativa del module de
+/// playlists) con sus tags iniciales. Un nombre repetido es un error
+/// tipado (`ERR_PLAYLIST_DUPLICATE_NAME`), no un panic de constraint SQLite.
+pub fn create_playlist(conn: &Connection, name: &str, tags: &[String]) -> Result<i64, PlaylistError> {
+    conn.execute("INSERT INTO playlists (name) VALUES (?1)", params![name])
+        .map_err(map_playlist_constraint_violation)?;
+    let id: i64 = conn
+        .query_row("SELECT id FROM playlists WHERE name = ?1", params![name], |row| {
+            row.get(0)
+        })
+        .map_err(DbError::from)?;
+    set_playlist_tags(conn, id, tags)?;
+    Ok(id)
+}
+
+pub fn get_playlist(conn: &Connection, id: i64) -> Result<Option<Playlist>, DbError> {
+    let name: Option<String> = conn
+        .query_row("SELECT name FROM playlists WHERE id = ?1", params![id], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    match name {
+        Some(name) => Ok(Some(Playlist {
+            id,
+            name,
+            tags: list_playlist_tags(conn, id)?,
+        })),
+        None => Ok(None),
+    }
+}
+
+pub fn list_playlists(conn: &Connection) -> Result<Vec<PlaylistSummary>, DbError> {
+    let mut stmt = conn.prepare(
+        "SELECT p.id, p.name,
+                (SELECT COUNT(*) FROM playlist_items pi WHERE pi.playlist_id = p.id) AS item_count
+         FROM playlists p
+         ORDER BY p.name",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    })?;
+
+    let mut summaries = Vec::new();
+    for row in rows {
+        let (id, name, item_count) = row?;
+        let tags = list_playlist_tags(conn, id)?;
+        summaries.push(PlaylistSummary {
+            id,
+            name,
+            tags,
+            item_count,
+        });
+    }
+    Ok(summaries)
+}
+
+pub fn delete_playlist(conn: &Connection, playlist_id: i64) -> Result<(), DbError> {
+    conn.execute("DELETE FROM playlists WHERE id = ?1", params![playlist_id])?;
+    Ok(())
+}
+
+/// Pistas de una playlist en orden, cada una resuelta a su [`Track`] real
+/// sea de origen local o de YouTube (ver `source` en `playlist_items`).
+/// Un ítem cuya pista referenciada ya no existe (borrada tras agregarse a
+/// la lista) se omite en vez de fallar toda la consulta.
+pub fn get_playlist_items(conn: &Connection, playlist_id: i64) -> Result<Vec<PlaylistItemTrack>, DbError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, source, track_id, youtube_track_id FROM playlist_items
+         WHERE playlist_id = ?1 ORDER BY position",
+    )?;
+    let rows = stmt.query_map(params![playlist_id], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<i64>>(2)?,
+            row.get::<_, Option<i64>>(3)?,
+        ))
+    })?;
+
+    let mut items = Vec::new();
+    for row in rows {
+        let (item_id, source, track_id, youtube_track_id) = row?;
+        let track = if source == "local" {
+            match track_id {
+                Some(id) => get_track_by_id(conn, id)?,
+                None => None,
+            }
+        } else {
+            match youtube_track_id {
+                Some(id) => get_youtube_track_by_id(conn, id)?,
+                None => None,
+            }
+        };
+        if let Some(track) = track {
+            items.push(PlaylistItemTrack { item_id, track });
+        }
+    }
+    Ok(items)
+}
+
+pub fn get_playlist_tracks(conn: &Connection, playlist_id: i64) -> Result<Vec<Track>, DbError> {
+    Ok(get_playlist_items(conn, playlist_id)?
+        .into_iter()
+        .map(|item| item.track)
+        .collect())
+}
+
+/// Agrega una pista al final de la playlist. `source` es `"local"` o
+/// `"youtube"`; `source_track_id` es el id en `tracks` o `youtube_tracks`
+/// según corresponda.
+pub fn add_track_to_playlist(
+    conn: &Connection,
+    playlist_id: i64,
+    source: &str,
+    source_track_id: i64,
+) -> Result<i64, DbError> {
+    let next_position: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_items WHERE playlist_id = ?1",
+        params![playlist_id],
+        |row| row.get(0),
+    )?;
+    let (track_id, youtube_track_id) = if source == "local" {
+        (Some(source_track_id), None)
+    } else {
+        (None, Some(source_track_id))
+    };
+    conn.execute(
+        "INSERT INTO playlist_items (playlist_id, position, source, track_id, youtube_track_id)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![playlist_id, next_position, source, track_id, youtube_track_id],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn remove_playlist_item(conn: &Connection, item_id: i64) -> Result<(), DbError> {
+    conn.execute("DELETE FROM playlist_items WHERE id = ?1", params![item_id])?;
+    Ok(())
+}
+
+/// Reasigna `position` según el orden de `ordered_item_ids` (todos los ids
+/// de ítems de la playlist, en el nuevo orden deseado).
+pub fn reorder_playlist_items(conn: &Connection, ordered_item_ids: &[i64]) -> Result<(), DbError> {
+    for (position, item_id) in ordered_item_ids.iter().enumerate() {
+        conn.execute(
+            "UPDATE playlist_items SET position = ?1 WHERE id = ?2",
+            params![position as i64, item_id],
+        )?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------
@@ -787,5 +1190,210 @@ mod tests {
             .unwrap();
 
         assert_eq!(get_synced_hash(&conn, device_id, track_id).unwrap(), None);
+    }
+
+    fn sample_youtube_track(conn: &Connection, video_id: &str) -> i64 {
+        insert_youtube_track(
+            conn,
+            &NewYoutubeTrack {
+                video_id,
+                title: "Un video",
+                uploader: Some("Alguien"),
+                duration_seconds: Some(180),
+                thumbnail_path: Some("/cache/thumb.jpg"),
+                mode: DownloadMode::Audio,
+                quality: "best",
+                local_cache_path: "/cache/video.m4a",
+                source_url: "https://youtube.com/watch?v=abc",
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn youtube_track_carries_its_video_id_for_tag_editing() {
+        let conn = open_in_memory().unwrap();
+        sample_youtube_track(&conn, "abc123");
+        let tracks = list_youtube_tracks(&conn).unwrap();
+        assert_eq!(tracks[0].video_id.as_deref(), Some("abc123"));
+    }
+
+    #[test]
+    fn local_tracks_have_no_video_id() {
+        let conn = open_in_memory().unwrap();
+        upsert_track(
+            &conn,
+            &NewTrack {
+                file_path: "/music/a.flac".into(),
+                file_hash: "hash-a".into(),
+                format: "flac".into(),
+                title: "Pista local".into(),
+                album_id: None,
+                genre_id: None,
+                track_number: None,
+                duration_seconds: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(list_tracks(&conn).unwrap()[0].video_id, None);
+    }
+
+    #[test]
+    fn get_youtube_track_source_url_returns_the_original_url() {
+        let conn = open_in_memory().unwrap();
+        let id = sample_youtube_track(&conn, "abc123");
+        assert_eq!(
+            get_youtube_track_source_url(&conn, id).unwrap(),
+            Some("https://youtube.com/watch?v=abc".to_string())
+        );
+    }
+
+    #[test]
+    fn video_tags_round_trip_and_can_be_replaced() {
+        let conn = open_in_memory().unwrap();
+        set_video_tags(&conn, "abc123", &["rock".to_string(), "80s".to_string()]).unwrap();
+        assert_eq!(
+            get_video_tags(&conn, "abc123").unwrap(),
+            vec!["80s".to_string(), "rock".to_string()]
+        );
+
+        set_video_tags(&conn, "abc123", &["pop".to_string(), "  ".to_string()]).unwrap();
+        assert_eq!(get_video_tags(&conn, "abc123").unwrap(), vec!["pop".to_string()]);
+    }
+
+    #[test]
+    fn video_tags_are_shared_with_the_playlist_tags_vocabulary() {
+        let conn = open_in_memory().unwrap();
+        create_playlist(&conn, "Favoritas", &["rock".to_string()]).unwrap();
+        set_video_tags(&conn, "abc123", &["rock".to_string()]).unwrap();
+        // Un solo tag "rock" en la tabla `tags`, reutilizado por ambos.
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM tags WHERE name = 'rock'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn insert_youtube_track_is_idempotent_per_video_mode_and_quality() {
+        let conn = open_in_memory().unwrap();
+        let id1 = sample_youtube_track(&conn, "abc123");
+        let id2 = sample_youtube_track(&conn, "abc123");
+        assert_eq!(id1, id2);
+        assert_eq!(list_youtube_tracks(&conn).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn youtube_tracks_are_flattened_to_track_with_youtube_origin() {
+        let conn = open_in_memory().unwrap();
+        sample_youtube_track(&conn, "abc123");
+        let tracks = list_youtube_tracks(&conn).unwrap();
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].origin, TrackOrigin::Youtube);
+        assert_eq!(tracks[0].artist_name.as_deref(), Some("Alguien"));
+        assert_eq!(tracks[0].format, "m4a");
+    }
+
+    #[test]
+    fn deleting_a_youtube_track_removes_it_from_the_list() {
+        let conn = open_in_memory().unwrap();
+        let id = sample_youtube_track(&conn, "abc123");
+        delete_youtube_track(&conn, id).unwrap();
+        assert!(list_youtube_tracks(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn create_playlist_requires_a_unique_name() {
+        let conn = open_in_memory().unwrap();
+        create_playlist(&conn, "Favoritas", &["rock".to_string()]).unwrap();
+        let result = create_playlist(&conn, "Favoritas", &[]);
+        assert!(matches!(result, Err(PlaylistError::DuplicateName)));
+    }
+
+    #[test]
+    fn create_playlist_persists_its_tags() {
+        let conn = open_in_memory().unwrap();
+        let id = create_playlist(&conn, "Favoritas", &["rock".to_string(), "80s".to_string()]).unwrap();
+        let playlist = get_playlist(&conn, id).unwrap().unwrap();
+        assert_eq!(playlist.tags, vec!["80s".to_string(), "rock".to_string()]);
+    }
+
+    #[test]
+    fn set_playlist_tags_replaces_the_previous_set() {
+        let conn = open_in_memory().unwrap();
+        let id = create_playlist(&conn, "Favoritas", &["rock".to_string()]).unwrap();
+        set_playlist_tags(&conn, id, &["pop".to_string(), "  ".to_string()]).unwrap();
+        let playlist = get_playlist(&conn, id).unwrap().unwrap();
+        assert_eq!(playlist.tags, vec!["pop".to_string()]);
+    }
+
+    #[test]
+    fn playlist_combines_local_and_youtube_tracks_in_order() {
+        let conn = open_in_memory().unwrap();
+        let playlist_id = create_playlist(&conn, "Mixta", &[]).unwrap();
+
+        let local_track_id = upsert_track(
+            &conn,
+            &NewTrack {
+                file_path: "/music/a.flac".into(),
+                file_hash: "hash-a".into(),
+                format: "flac".into(),
+                title: "Pista local".into(),
+                album_id: None,
+                genre_id: None,
+                track_number: None,
+                duration_seconds: None,
+            },
+        )
+        .unwrap();
+        let youtube_track_id = sample_youtube_track(&conn, "abc123");
+
+        add_track_to_playlist(&conn, playlist_id, "local", local_track_id).unwrap();
+        add_track_to_playlist(&conn, playlist_id, "youtube", youtube_track_id).unwrap();
+
+        let tracks = get_playlist_tracks(&conn, playlist_id).unwrap();
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].origin, TrackOrigin::Local);
+        assert_eq!(tracks[1].origin, TrackOrigin::Youtube);
+    }
+
+    #[test]
+    fn reorder_playlist_items_changes_playback_order() {
+        let conn = open_in_memory().unwrap();
+        let playlist_id = create_playlist(&conn, "Mixta", &[]).unwrap();
+        let first = sample_youtube_track(&conn, "first");
+        let second = sample_youtube_track(&conn, "second");
+        let item1 = add_track_to_playlist(&conn, playlist_id, "youtube", first).unwrap();
+        let item2 = add_track_to_playlist(&conn, playlist_id, "youtube", second).unwrap();
+
+        reorder_playlist_items(&conn, &[item2, item1]).unwrap();
+
+        let items = get_playlist_items(&conn, playlist_id).unwrap();
+        assert_eq!(items[0].item_id, item2);
+        assert_eq!(items[1].item_id, item1);
+    }
+
+    #[test]
+    fn removing_a_playlist_item_does_not_delete_the_underlying_track() {
+        let conn = open_in_memory().unwrap();
+        let playlist_id = create_playlist(&conn, "Mixta", &[]).unwrap();
+        let youtube_track_id = sample_youtube_track(&conn, "abc123");
+        let item_id = add_track_to_playlist(&conn, playlist_id, "youtube", youtube_track_id).unwrap();
+
+        remove_playlist_item(&conn, item_id).unwrap();
+
+        assert!(get_playlist_tracks(&conn, playlist_id).unwrap().is_empty());
+        assert_eq!(list_youtube_tracks(&conn).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn deleting_a_playlist_cascades_to_its_items_and_tags() {
+        let conn = open_in_memory().unwrap();
+        let playlist_id = create_playlist(&conn, "Mixta", &["rock".to_string()]).unwrap();
+        let youtube_track_id = sample_youtube_track(&conn, "abc123");
+        add_track_to_playlist(&conn, playlist_id, "youtube", youtube_track_id).unwrap();
+
+        delete_playlist(&conn, playlist_id).unwrap();
+
+        assert!(list_playlists(&conn).unwrap().is_empty());
     }
 }

@@ -1,6 +1,7 @@
 [paths]
 download_base_path = "~/Music/Vitrola"
 path_binary_ffmpeg = "ffmpeg"
+path_binary_ytdlp = "yt-dlp"
 
 [templates]
 format_album = "{album_artist}/{album_title}{album_explicit}/{track_volume_num_optional}{album_track_num}. {artist_name} - {track_title}{album_explicit}"

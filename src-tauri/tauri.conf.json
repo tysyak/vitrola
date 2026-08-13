@@ -23,7 +23,7 @@
       "csp": null,
       "assetProtocol": {
         "enable": true,
-        "scope": ["$HOME/**", "$APPDATA/**", "$APPCACHE/**"]
+        "scope": ["$HOME/**", "$APPDATA/**", "$APPCACHE/**", "$HOME/.cache/vitrola/**"]
       }
     }
   },

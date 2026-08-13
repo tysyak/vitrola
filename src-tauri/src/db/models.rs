@@ -1,5 +1,17 @@
 use serde::{Deserialize, Serialize};
 
+/// Distingue de qué tabla viene un [`Track`] aplanado: `tracks` (biblioteca
+/// local, escaneada por el Importer) o `youtube_tracks` (module YouTube).
+/// Ambas tablas son `AUTOINCREMENT` independientes, así que un id=5 local y
+/// un id=5 de YouTube coexisten — sin este campo, la UI no podría distinguir
+/// cuál de los dos está sonando.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrackOrigin {
+    Local,
+    Youtube,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Artist {
     pub id: i64,
@@ -70,6 +82,12 @@ pub struct Track {
     pub artist_name: Option<String>,
     pub album_title: Option<String>,
     pub cover_art_path: Option<String>,
+    pub origin: TrackOrigin,
+    /// `Some(video_id)` para pistas de YouTube, `None` para pistas locales.
+    /// Los tags de un video se guardan por `video_id` (ver `video_tags`),
+    /// no por `Track.id` — este campo es lo que permite al frontend editar
+    /// esos tags sin que `Track` deje de ser agnóstico al origen.
+    pub video_id: Option<String>,
 }
 
 /// Datos de una pista todavía sin `id`, tal como los produce el Library
@@ -104,4 +122,62 @@ pub struct SyncLedgerEntry {
     pub track_id: i64,
     pub host_file_hash: String,
     pub device_file_path: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DownloadMode {
+    Audio,
+    Video,
+}
+
+/// Fila cruda de `youtube_tracks` (module YouTube). Para mostrarla en la UI
+/// se aplana a [`Track`] con [`TrackOrigin::Youtube`] — ver
+/// `queries::list_youtube_tracks`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct YoutubeTrack {
+    pub id: i64,
+    pub video_id: String,
+    pub title: String,
+    pub uploader: Option<String>,
+    pub duration_seconds: Option<i32>,
+    pub thumbnail_path: Option<String>,
+    pub mode: DownloadMode,
+    pub quality: Option<String>,
+    pub local_cache_path: String,
+    pub source_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Tag {
+    pub id: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Playlist {
+    pub id: i64,
+    pub name: String,
+    pub tags: Vec<String>,
+}
+
+/// Vista de playlist para el listado: agrega el conteo de pistas para no
+/// obligar al frontend a pedir el detalle completo solo para mostrar una
+/// tarjeta (mismo criterio que [`AlbumSummary`]/[`ArtistSummary`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaylistSummary {
+    pub id: i64,
+    pub name: String,
+    pub tags: Vec<String>,
+    pub item_count: i64,
+}
+
+/// Una fila de `playlist_items` ya resuelta a su [`Track`] real (local o de
+/// YouTube). `item_id` es la identidad de la fila en la playlist, distinta
+/// del id de la pista referenciada — necesaria para poder quitar/reordenar
+/// un ítem puntual incluso si la misma pista apareciera dos veces.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaylistItemTrack {
+    pub item_id: i64,
+    pub track: Track,
 }

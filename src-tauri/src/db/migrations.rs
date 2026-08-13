@@ -7,9 +7,13 @@ use crate::error::DbError;
 /// esquema significa crear `migrations/00N_*.sql` y agregar un `M::up(...)`
 /// aquí — nunca editar una migración ya publicada.
 pub fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(include_str!(
-        "../../migrations/001_initial_schema.sql"
-    ))])
+    Migrations::new(vec![
+        M::up(include_str!("../../migrations/001_initial_schema.sql")),
+        M::up(include_str!(
+            "../../migrations/002_youtube_and_playlists.sql"
+        )),
+        M::up(include_str!("../../migrations/003_video_tags.sql")),
+    ])
 }
 
 /// Verifica la versión de esquema aplicada contra la compilada en el
