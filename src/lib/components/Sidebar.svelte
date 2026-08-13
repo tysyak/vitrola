@@ -23,7 +23,7 @@
 </script>
 
 <nav>
-  <h1>{$_('app.title')}</h1>
+  <img src="/favicon.svg" alt={$_('app.title')} class="logo" />
 
   <div class="group">
     <span class="group-label">{$_('menu.library_section')}</span>
@@ -96,8 +96,10 @@
     box-sizing: border-box;
   }
 
-  h1 {
-    font-size: 1.15rem;
+  .logo {
+    display: block;
+    height: 34px;
+    width: auto;
     margin: 0.3rem 0.6rem 1.1rem;
   }
 
