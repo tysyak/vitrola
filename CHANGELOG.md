@@ -8,12 +8,6 @@ y este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [0.1.0] - 2026-08-12
 
-> El proyecto se desarrolló bajo el nombre de trabajo "Furina" y se
-> renombró a **Vitrola** antes de esta primera versión, para no
-> depender de una marca de terceros (el personaje de Genshin Impact que
-> inspiró el nombre original). El logo no cambia: siempre fue un diseño
-> propio sin relación con esa IP.
-
 Primera versión empaquetada del proyecto: biblioteca musical local con
 reproducción Hi-Fi, sincronización con Android y builds reproducibles
 para Arch, Debian/Ubuntu y Fedora.
