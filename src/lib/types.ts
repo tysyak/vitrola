@@ -113,6 +113,12 @@ export interface AppConfig {
 
 export type PlaybackState = 'Stopped' | 'Loading' | 'Playing' | 'Paused'
 
+/** `id` es el identificador estable de `cpal` (ver audio::output::OutputDeviceInfo). */
+export interface OutputDeviceInfo {
+  id: string
+  name: string
+}
+
 export interface MusicBrainzRecording {
   id: string
   title: string

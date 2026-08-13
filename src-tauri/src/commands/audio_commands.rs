@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use tauri::State;
 
+use crate::audio::output::{list_output_devices, OutputDeviceInfo};
 use crate::audio::{PlaybackState, TrackMetadata};
 use crate::db::queries;
 use crate::error::AppError;
@@ -102,5 +103,35 @@ pub fn get_volume(state: State<AppState>) -> f32 {
 pub fn set_volume(state: State<AppState>, volume: f32) -> Result<(), AppError> {
     state.audio.set_volume(volume);
     queries::set_setting(&state.db(), "volume", &state.audio.volume().to_string())?;
+    Ok(())
+}
+
+/// Dispositivos de salida disponibles (Windows/WASAPI y Linux/ALSA), para
+/// el selector de Ajustes. Lista vacía si el host no tiene ninguno o no
+/// puede enumerarlos — no es un error, ver `audio::output::list_output_devices`.
+#[tauri::command]
+pub fn get_output_devices(_state: State<AppState>) -> Vec<OutputDeviceInfo> {
+    list_output_devices()
+}
+
+/// Id del dispositivo de salida elegido, o `None` para el default del
+/// sistema. Se restaura al valor persistido en `app_settings` al arrancar
+/// la app (ver `lib.rs`), así que esto es la fuente de verdad en caliente.
+#[tauri::command]
+pub fn get_output_device(state: State<AppState>) -> Option<String> {
+    state.audio.output_device()
+}
+
+/// Fija el dispositivo de salida (por su id de `cpal`) y lo persiste en
+/// `app_settings`. `device_id: None` vuelve al default del sistema. Si hay
+/// una pista sonando, el cambio se aplica de inmediato (ver
+/// `AudioPlayer::set_output_device`).
+#[tauri::command]
+pub fn set_output_device(state: State<AppState>, device_id: Option<String>) -> Result<(), AppError> {
+    state.audio.set_output_device(device_id.clone());
+    match device_id {
+        Some(id) => queries::set_setting(&state.db(), "output_device", &id)?,
+        None => queries::delete_setting(&state.db(), "output_device")?,
+    }
     Ok(())
 }

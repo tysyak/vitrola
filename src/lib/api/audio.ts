@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { PlaybackState, Track } from '../types'
+import type { OutputDeviceInfo, PlaybackState, Track } from '../types'
 
 /**
  * `track_id`/`title`/`artist`/... viajan aparte de `path`: el motor de
@@ -28,3 +28,9 @@ export const getPlaybackDuration = () => invoke<number | null>('get_playback_dur
 export const getVolume = () => invoke<number>('get_volume')
 export const setVolume = (volume: number) => invoke<void>('set_volume', { volume })
 export const getAudioSpectrum = () => invoke<number[]>('get_audio_spectrum')
+
+export const getOutputDevices = () => invoke<OutputDeviceInfo[]>('get_output_devices')
+export const getOutputDevice = () => invoke<string | null>('get_output_device')
+/** `deviceId: null` vuelve al default del sistema. */
+export const setOutputDevice = (deviceId: string | null) =>
+  invoke<void>('set_output_device', { deviceId })

@@ -53,6 +53,13 @@ pub fn run() {
         state.audio.set_volume(volume);
       }
 
+      // Restaura el dispositivo de salida elegido en la sesión anterior;
+      // si ya no está conectado, `resolve_output_device` (module 5) cae al
+      // default del sistema sola, así que no hace falta validarlo aquí.
+      if let Some(device_id) = db::queries::get_setting(&state.db(), "output_device")? {
+        state.audio.set_output_device(Some(device_id));
+      }
+
       // Servicio MPRIS (D-Bus): expone lo que está sonando al widget de
       // medios del escritorio/playerctl/teclas multimedia. Corre en su
       // propio hilo (ver audio::mpris) y nunca bloquea el arranque de la
@@ -98,6 +105,9 @@ pub fn run() {
       commands::audio_commands::get_playback_duration,
       commands::audio_commands::get_volume,
       commands::audio_commands::set_volume,
+      commands::audio_commands::get_output_devices,
+      commands::audio_commands::get_output_device,
+      commands::audio_commands::set_output_device,
       commands::tagging_commands::write_tags,
       commands::tagging_commands::fetch_musicbrainz_metadata,
       commands::tagging_commands::fetch_cover_art,

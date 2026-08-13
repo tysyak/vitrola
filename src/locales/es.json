@@ -54,6 +54,10 @@
       "dark": "Oscuro",
       "light": "Claro"
     },
+    "output_device": {
+      "label": "Dispositivo de salida",
+      "system_default": "Predeterminado del sistema"
+    },
     "paths": {
       "section": "Rutas",
       "download_base_path": "Ruta base de la biblioteca",
@@ -115,7 +119,8 @@
     "move_down": "Bajar",
     "background_tasks_count": "{count} tareas en curso",
     "no_results": "Sin resultados",
-    "scroll_to_top": "Ir hasta arriba"
+    "scroll_to_top": "Ir hasta arriba",
+    "refresh": "Actualizar"
   },
   "youtube": {
     "url_placeholder": "Pega una URL de YouTube (video o lista)...",

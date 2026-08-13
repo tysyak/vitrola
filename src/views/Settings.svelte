@@ -5,9 +5,11 @@
   import { setLocale as persistLocale } from '../lib/api/settings'
   import { getPathConfig, previewPathTemplate, setPathConfig } from '../lib/api/pathRouter'
   import { getYoutubeDownloadDir } from '../lib/api/youtube'
+  import { getOutputDevice, getOutputDevices, setOutputDevice } from '../lib/api/audio'
   import { setTheme, theme } from '../lib/stores/settings'
   import { errorKeyFrom } from '../lib/errorMap'
-  import type { AppConfig } from '../lib/types'
+  import Icon from '../lib/components/Icon.svelte'
+  import type { AppConfig, OutputDeviceInfo } from '../lib/types'
 
   type TemplateKey = keyof AppConfig['templates']
   const templateKeys: TemplateKey[] = ['format_album', 'format_track', 'format_playlist', 'format_mix']
@@ -23,6 +25,8 @@
   let errorKey: string | null = null
   let saved = false
   let effectiveYoutubeDownloadDir = ''
+  let outputDevices: OutputDeviceInfo[] = []
+  let selectedOutputDevice: string | null = null
 
   async function refreshPreviews() {
     if (!config) return
@@ -38,6 +42,18 @@
     config = await getPathConfig()
     await refreshPreviews()
     effectiveYoutubeDownloadDir = await getYoutubeDownloadDir().catch(() => '')
+    await refreshOutputDevices()
+    selectedOutputDevice = await getOutputDevice().catch(() => null)
+  }
+
+  async function refreshOutputDevices() {
+    outputDevices = await getOutputDevices().catch(() => [])
+  }
+
+  async function onOutputDeviceChange(event: Event) {
+    const value = (event.currentTarget as HTMLSelectElement).value
+    selectedOutputDevice = value || null
+    await setOutputDevice(selectedOutputDevice)
   }
 
   async function onLocaleChange(event: Event) {
@@ -103,6 +119,21 @@
       <option value="dark">{$_('settings.theme.dark')}</option>
       <option value="light">{$_('settings.theme.light')}</option>
     </select>
+  </fieldset>
+
+  <fieldset>
+    <legend>{$_('settings.output_device.label')}</legend>
+    <div class="output-device-row">
+      <select value={selectedOutputDevice ?? ''} on:change={onOutputDeviceChange}>
+        <option value="">{$_('settings.output_device.system_default')}</option>
+        {#each outputDevices as device (device.id)}
+          <option value={device.id}>{device.name}</option>
+        {/each}
+      </select>
+      <button type="button" on:click={refreshOutputDevices} title={$_('common.refresh')} aria-label={$_('common.refresh')}>
+        <Icon name="refresh" size={16} />
+      </button>
+    </div>
   </fieldset>
 
   {#if config}
@@ -198,6 +229,32 @@
   .path-picker button {
     flex-shrink: 0;
     white-space: nowrap;
+  }
+  .output-device-row {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+  }
+  .output-device-row select {
+    margin-top: 0;
+  }
+  .output-device-row button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: none;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .output-device-row button:hover {
+    background: var(--hover-bg);
+    color: var(--accent);
   }
   .saved {
     margin-left: 0.6rem;

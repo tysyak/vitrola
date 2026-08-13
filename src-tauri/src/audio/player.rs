@@ -8,7 +8,7 @@ use cpal::traits::{DeviceTrait, StreamTrait};
 use serde::{Deserialize, Serialize};
 
 use super::decoder::open_track;
-use super::output::{default_output_device, matching_output_config};
+use super::output::{matching_output_config, resolve_output_device};
 use super::spectrum::SpectrumAnalyzer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +30,11 @@ enum PlaybackCommand {
     Resume,
     Stop,
     Seek(f64),
+    /// El dispositivo preferido (ver `AudioPlayer::output_device`) ya
+    /// cambió cuando llega este mensaje; si hay algo sonando, reconstruye
+    /// el stream en la posición actual para que el cambio se sienta de
+    /// inmediato en vez de recién en la próxima pista.
+    ChangeOutputDevice,
 }
 
 /// Metadatos de la pista actual, informativos únicamente: el motor de
@@ -78,6 +83,10 @@ pub struct AudioPlayer {
     /// del módulo 5 es sobre la tasa de muestreo, no sobre dar al usuario
     /// un control de volumen.
     volume: Arc<Mutex<f32>>,
+    /// Id de `cpal` (ver `output::OutputDeviceInfo`) del dispositivo de
+    /// salida elegido, o `None` para el default del sistema. Se lee en
+    /// cada `start_stream`, igual que `volume` se lee en cada callback.
+    output_device: Arc<Mutex<Option<String>>>,
 }
 
 impl AudioPlayer {
@@ -88,11 +97,13 @@ impl AudioPlayer {
         let position = Arc::new(Mutex::new(0.0));
         let metadata = Arc::new(Mutex::new(None));
         let volume = Arc::new(Mutex::new(1.0f32));
+        let output_device = Arc::new(Mutex::new(None));
         let state_for_thread = Arc::clone(&state);
         let spectrum_for_thread = Arc::clone(&spectrum);
         let position_for_thread = Arc::clone(&position);
         let metadata_for_thread = Arc::clone(&metadata);
         let volume_for_thread = Arc::clone(&volume);
+        let output_device_for_thread = Arc::clone(&output_device);
 
         std::thread::spawn(move || {
             run(
@@ -102,6 +113,7 @@ impl AudioPlayer {
                 position_for_thread,
                 metadata_for_thread,
                 volume_for_thread,
+                output_device_for_thread,
             )
         });
 
@@ -112,6 +124,7 @@ impl AudioPlayer {
             position,
             metadata,
             volume,
+            output_device,
         }
     }
 
@@ -182,6 +195,20 @@ impl AudioPlayer {
 
     pub fn volume(&self) -> f32 {
         *self.volume.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Fija el dispositivo de salida preferido (su id de `cpal`, ver
+    /// `output::OutputDeviceInfo`), o `None` para volver al default del
+    /// sistema. Si hay una pista sonando/pausada, reconstruye el stream de
+    /// inmediato en la posición actual en vez de esperar a la próxima vez
+    /// que se llame a `play`.
+    pub fn set_output_device(&self, device_id: Option<String>) {
+        *self.output_device.lock().unwrap_or_else(|p| p.into_inner()) = device_id;
+        let _ = self.tx.send(PlaybackCommand::ChangeOutputDevice);
+    }
+
+    pub fn output_device(&self) -> Option<String> {
+        self.output_device.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 }
 
@@ -260,6 +287,7 @@ struct StreamHandles {
     position: Arc<Mutex<f64>>,
     metadata: Arc<Mutex<Option<TrackMetadata>>>,
     volume: Arc<Mutex<f32>>,
+    output_device: Arc<Mutex<Option<String>>>,
 }
 
 fn start_stream(
@@ -322,7 +350,9 @@ fn start_stream(
         crate::error::AudioError::Decode("la pista no tiene audio decodificable".to_string())
     })?;
 
-    let device = default_output_device()?;
+    let preferred_device =
+        handles.output_device.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let device = resolve_output_device(preferred_device.as_deref())?;
     let config = matching_output_config(&device, spec)?;
     let channels = config.channels.max(1) as usize;
     let sample_rate = spec.sample_rate;
@@ -425,6 +455,7 @@ fn run(
     position: Arc<Mutex<f64>>,
     metadata: Arc<Mutex<Option<TrackMetadata>>>,
     volume: Arc<Mutex<f32>>,
+    output_device: Arc<Mutex<Option<String>>>,
 ) {
     // El `cpal::Stream` activo vive en esta variable local al hilo: nunca
     // cruza a otro hilo, así que no importa que no sea `Send` en algunos
@@ -440,6 +471,7 @@ fn run(
         position: Arc::clone(&position),
         metadata: Arc::clone(&metadata),
         volume: Arc::clone(&volume),
+        output_device: Arc::clone(&output_device),
     };
 
     loop {
@@ -505,6 +537,28 @@ fn run(
                     }
                 }
             }
+            Ok(PlaybackCommand::ChangeOutputDevice) => {
+                if let Some(path) = current_path.clone() {
+                    let restart_position =
+                        *position.lock().unwrap_or_else(|p| p.into_inner());
+                    current_stream = None; // suelta el stream viejo (y con él, su hilo de decode)
+                    finished.store(false, Ordering::Relaxed);
+                    clear_spectrum(&spectrum);
+                    // `paused` no se toca, igual que en `Seek`: cambiar de
+                    // dispositivo no debe des-pausar ni reanudar por sí solo.
+                    match start_stream(&path, restart_position, &handles) {
+                        Ok(stream) => current_stream = Some(stream),
+                        Err(err) => {
+                            log::warn!("no se pudo cambiar el dispositivo de salida: {err}");
+                            current_path = None;
+                            clear_metadata(&metadata);
+                            set_state(&state, PlaybackState::Stopped);
+                        }
+                    }
+                }
+                // Sin pista cargada no hay stream que reconstruir: la
+                // preferencia ya quedó guardada y se aplica en el próximo `Play`.
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if current_stream.is_some() && finished.load(Ordering::Relaxed) {
                     current_stream = None;
@@ -557,6 +611,31 @@ mod tests {
     fn spawn_starts_at_full_volume() {
         let player = AudioPlayer::spawn();
         assert_eq!(player.volume(), 1.0);
+    }
+
+    #[test]
+    fn spawn_starts_with_the_default_output_device() {
+        let player = AudioPlayer::spawn();
+        assert_eq!(player.output_device(), None);
+    }
+
+    #[test]
+    fn set_output_device_round_trips() {
+        let player = AudioPlayer::spawn();
+        player.set_output_device(Some("alsa:hw:0,0".to_string()));
+        assert_eq!(player.output_device(), Some("alsa:hw:0,0".to_string()));
+
+        player.set_output_device(None);
+        assert_eq!(player.output_device(), None);
+    }
+
+    #[test]
+    fn set_output_device_without_active_playback_never_panics() {
+        let player = AudioPlayer::spawn();
+        player.set_output_device(Some("no-existe".to_string()));
+        // No hay nada sonando: solo debe guardar la preferencia sin
+        // intentar reconstruir ningún stream.
+        assert_eq!(player.state(), PlaybackState::Stopped);
     }
 
     #[test]

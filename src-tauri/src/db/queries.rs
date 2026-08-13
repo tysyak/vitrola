@@ -30,6 +30,15 @@ pub fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<(), DbEr
     Ok(())
 }
 
+/// Borra una preferencia guardada, para volver a su comportamiento por
+/// defecto (p. ej. "dispositivo de salida" vuelve al default del sistema
+/// en vez de quedar fijado a un id vacío). No es un error si la clave no
+/// existía.
+pub fn delete_setting(conn: &Connection, key: &str) -> Result<(), DbError> {
+    conn.execute("DELETE FROM app_settings WHERE key = ?1", params![key])?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------
 // artists / genres
 // ---------------------------------------------------------------------
@@ -845,6 +854,20 @@ mod tests {
         assert_eq!(get_setting(&conn, "no_existe").unwrap(), None);
         set_setting(&conn, "locale", "en").unwrap();
         assert_eq!(get_setting(&conn, "locale").unwrap(), Some("en".into()));
+    }
+
+    #[test]
+    fn delete_setting_removes_a_previously_saved_value() {
+        let conn = open_in_memory().unwrap();
+        set_setting(&conn, "output_device", "alsa:hw:0,0").unwrap();
+        delete_setting(&conn, "output_device").unwrap();
+        assert_eq!(get_setting(&conn, "output_device").unwrap(), None);
+    }
+
+    #[test]
+    fn delete_setting_is_a_no_op_when_the_key_never_existed() {
+        let conn = open_in_memory().unwrap();
+        delete_setting(&conn, "no_existe").unwrap();
     }
 
     #[test]
