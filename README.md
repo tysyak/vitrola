@@ -4,6 +4,16 @@ Sistema de escritorio de alto rendimiento para gestión de bibliotecas musicales
 
 **Stack:** Svelte + TypeScript (Vite, sin SvelteKit) · Rust · Tauri v2 · SQLite (`rusqlite`, modo WAL) · `symphonia`/`cpal` · `lofty` · FFmpeg.
 
+## Capturas de pantalla
+
+<p align="center">
+  <img src="docs/screenshots/library.png" width="45%" alt="Canciones, con el buscador y la biblioteca importada" />
+  <img src="docs/screenshots/albums.png" width="45%" alt="Grilla de Álbumes con carátulas" />
+  <img src="docs/screenshots/youtube.png" width="45%" alt="Sección de YouTube con una URL analizada y la lista de descargados" />
+  <img src="docs/screenshots/playlists.png" width="45%" alt="Una lista de reproducción con pistas locales y de YouTube mezcladas" />
+  <img src="docs/screenshots/settings.png" width="45%" alt="Ajustes: tema, dispositivo de salida y editor de plantillas de rutas" />
+</p>
+
 ## Requisitos
 
 - Node.js 20+ y npm
