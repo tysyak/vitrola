@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte'
   import { currentView, type ViewName } from '../stores/view'
   import { queue } from '../stores/queue'
+  import { backgroundTasks } from '../stores/backgroundTasks'
 
   function isActive(...names: ViewName[]) {
     return names.includes($currentView)
@@ -11,6 +12,14 @@
   function go(name: ViewName) {
     currentView.set(name)
   }
+
+  $: backgroundTasksLabel =
+    $backgroundTasks.length === 1
+      ? $_($backgroundTasks[0].labelKey, { values: $backgroundTasks[0].labelValues })
+      : $_('common.background_tasks_count', { values: { count: $backgroundTasks.length } })
+  $: backgroundTasksTitle = $backgroundTasks
+    .map((t) => $_(t.labelKey, { values: t.labelValues }))
+    .join('\n')
 </script>
 
 <nav>
@@ -63,6 +72,13 @@
     <Icon name="settings" />
     {$_('menu.settings')}
   </button>
+
+  {#if $backgroundTasks.length > 0}
+    <div class="background-tasks" title={backgroundTasksTitle}>
+      <span class="spinner" aria-hidden="true"></span>
+      <span class="background-tasks-text">{backgroundTasksLabel}</span>
+    </div>
+  {/if}
 </nav>
 
 <style>
@@ -138,5 +154,36 @@
 
   nav button.active .count {
     opacity: 1;
+  }
+
+  .background-tasks {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 7px;
+    background: var(--accent-bg);
+  }
+  .background-tasks-text {
+    font-size: 0.78rem;
+    color: var(--accent);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .spinner {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 </style>

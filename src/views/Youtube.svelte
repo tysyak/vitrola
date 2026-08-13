@@ -14,6 +14,7 @@
   } from '../lib/api/youtube'
   import { addTrackToPlaylist, getPlaylists } from '../lib/api/playlists'
   import { errorKeyFrom, isAppErrorPayload } from '../lib/errorMap'
+  import { finishBackgroundTask, startBackgroundTask } from '../lib/stores/backgroundTasks'
   import { playFromQueue } from '../lib/stores/player'
   import { isVideoTrack } from '../lib/youtubeTrack'
   import Icon from '../lib/components/Icon.svelte'
@@ -151,6 +152,17 @@
   async function downloadOne(video: YoutubeVideoInfo, sourceUrl: string) {
     downloadingIds = new Set(downloadingIds).add(video.video_id)
     errorKey = null
+    // Tarea global (no solo el estado local de `downloadingIds`): la
+    // descarga sigue corriendo en el backend aunque el usuario se vaya de
+    // esta vista, así que el indicador de la barra superior tiene que
+    // poder mostrarla igual.
+    const taskId = `youtube-download-${video.video_id}`
+    startBackgroundTask({
+      id: taskId,
+      labelKey: 'youtube.downloading_task',
+      labelValues: { title: video.title },
+      progress: null,
+    })
     try {
       await downloadYoutubeTrack(video, sourceUrl, mode, quality)
       await refreshDownloaded()
@@ -160,6 +172,7 @@
       const next = new Set(downloadingIds)
       next.delete(video.video_id)
       downloadingIds = next
+      finishBackgroundTask(taskId)
     }
   }
 

@@ -1,23 +1,19 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte'
+  import { onMount } from 'svelte'
   import { _ } from 'svelte-i18n'
   import { open } from '@tauri-apps/plugin-dialog'
-  import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-  import { getTracks, importLibrary } from '../lib/api/importer'
-  import { tracks } from '../lib/stores/library'
-  import { errorKeyFrom } from '../lib/errorMap'
+  import { getTracks } from '../lib/api/importer'
+  import { tracks, importLibraryInBackground, libraryImportError } from '../lib/stores/library'
+  import { backgroundTasks } from '../lib/stores/backgroundTasks'
   import TrackTable from '../lib/components/TrackTable.svelte'
 
-  interface ScanProgress {
-    scanned: number
-    total: number
-    current_file: string
-  }
+  const IMPORT_TASK_ID = 'library-import'
 
-  let scanning = false
-  let errorKey: string | null = null
-  let progress: ScanProgress | null = null
-  let unlisten: UnlistenFn | null = null
+  // Derivado del store global, no de estado local: si el usuario navega a
+  // otra vista mientras escanea y vuelve, esto sigue reflejando la
+  // importación real en curso en vez de reiniciarse en `false`.
+  $: importTask = $backgroundTasks.find((t) => t.id === IMPORT_TASK_ID)
+  $: scanning = !!importTask
 
   async function refresh() {
     tracks.set(await getTracks())
@@ -26,29 +22,7 @@
   async function pickAndImport() {
     const selected = await open({ directory: true, multiple: false })
     if (!selected || Array.isArray(selected)) return
-
-    scanning = true
-    errorKey = null
-    progress = null
-
-    // Escuchar el progreso ANTES de disparar la importación: el escaneo
-    // corre en un hilo aparte y puede emitir el primer evento casi de
-    // inmediato en bibliotecas grandes.
-    unlisten = await listen<ScanProgress>('vitrola://import-progress', (event) => {
-      progress = event.payload
-    })
-
-    try {
-      await importLibrary(selected)
-      await refresh()
-    } catch (err) {
-      errorKey = errorKeyFrom(err)
-    } finally {
-      unlisten?.()
-      unlisten = null
-      scanning = false
-      progress = null
-    }
+    void importLibraryInBackground(selected)
   }
 
   onMount(() => {
@@ -58,7 +32,6 @@
     // a pedir de todos modos al terminar una importación.
     refresh().catch(() => {})
   })
-  onDestroy(() => unlisten?.())
 </script>
 
 <section>
@@ -71,13 +44,9 @@
 
   {#if scanning}
     <div class="progress-block">
-      {#if progress && progress.total > 0}
-        <progress value={progress.scanned} max={progress.total}></progress>
-        <p class="progress-text">
-          {$_('library.scan_progress', {
-            values: { file: progress.current_file, scanned: progress.scanned, total: progress.total },
-          })}
-        </p>
+      {#if importTask?.progress}
+        <progress value={importTask.progress.current} max={importTask.progress.total}></progress>
+        <p class="progress-text">{$_(importTask.labelKey, { values: importTask.labelValues })}</p>
       {:else}
         <progress></progress>
         <p class="progress-text">{$_('library.scanning')}</p>
@@ -85,8 +54,8 @@
     </div>
   {/if}
 
-  {#if errorKey}
-    <p class="error">{$_(errorKey)}</p>
+  {#if $libraryImportError}
+    <p class="error">{$_($libraryImportError)}</p>
   {/if}
 
   {#if !scanning}
