@@ -88,42 +88,44 @@
         {@const isCurrent = $currentTrack?.id === track.id && $currentTrack?.origin === track.origin}
         {@const isLoadingThis = isCurrent && $playbackState === 'Loading'}
         <tr class:playing={isCurrent}>
-          <td class="row-actions">
-            <button
-              class="thumb"
-              class:empty={!cover}
-              disabled={$playbackState === 'Loading'}
-              on:click={() => handlePlay(track)}
-              title={isLoadingThis ? $_('player.loading') : $_('player.play')}
-            >
-              {#if cover}
-                <img src={cover} alt="" />
-              {/if}
-              <span class="overlay">
-                {#if isLoadingThis}
-                  <span class="loading-dot"></span>
-                {:else}
-                  <Icon name="play" size={13} />
-                {/if}
-              </span>
-            </button>
-            <button
-              class="queue-button"
-              on:click={() => handleAddToQueue(track)}
-              title={$_('player.queue_add')}
-            >
-              +
-            </button>
-            {#each extraActions(track) as action (action.title)}
+          <td>
+            <div class="row-actions">
               <button
-                class="remove-button"
-                disabled={action.disabled}
-                on:click={() => action.onClick(track)}
-                title={action.title}
+                class="thumb"
+                class:empty={!cover}
+                disabled={$playbackState === 'Loading'}
+                on:click={() => handlePlay(track)}
+                title={isLoadingThis ? $_('player.loading') : $_('player.play')}
               >
-                <Icon name={action.icon} size={14} />
+                {#if cover}
+                  <img src={cover} alt="" />
+                {/if}
+                <span class="overlay">
+                  {#if isLoadingThis}
+                    <span class="loading-dot"></span>
+                  {:else}
+                    <Icon name="play" size={13} />
+                  {/if}
+                </span>
               </button>
-            {/each}
+              <button
+                class="queue-button"
+                on:click={() => handleAddToQueue(track)}
+                title={$_('player.queue_add')}
+              >
+                +
+              </button>
+              {#each extraActions(track) as action (action.title)}
+                <button
+                  class="remove-button"
+                  disabled={action.disabled}
+                  on:click={() => action.onClick(track)}
+                  title={action.title}
+                >
+                  <Icon name={action.icon} size={14} />
+                </button>
+              {/each}
+            </div>
           </td>
           <td>{track.title}</td>
           {#if showArtistColumn}
@@ -220,18 +222,23 @@
       transform: scale(1);
     }
   }
-  .queue-button {
-    font-size: 0.8em;
-    padding: 0.2rem 0.5rem;
-    line-height: 1;
-    flex-shrink: 0;
-  }
+  .queue-button,
   .remove-button {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 0.2rem 0.4rem;
+    width: 26px;
+    height: 26px;
+    padding: 0;
     flex-shrink: 0;
+    background: none;
+    border: none;
+  }
+  .queue-button {
+    font-size: 0.9em;
+    line-height: 1;
+  }
+  .remove-button {
     color: var(--text);
     opacity: 0.6;
   }

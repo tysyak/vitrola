@@ -61,8 +61,86 @@
   --card-bg: #fff;
 }
 
+/* Tema "Océano": paleta clara azul/blanco/celeste, tema por defecto desde
+   la migración 004 (ver db/migrations.rs). */
+:root[data-theme='ocean'] {
+  --text: #4c6a8a;
+  --text-h: #16273d;
+  --bg: #f2f8ff;
+  --border: #c9dfef;
+  --accent: #1f8fe0;
+  --accent-bg: rgba(31, 143, 224, 0.12);
+  --sidebar-bg: #e6f1fb;
+  --hover-bg: rgba(31, 143, 224, 0.07);
+  --card-bg: #fff;
+}
+
 * {
   box-sizing: border-box;
+}
+
+/* Sin esto, cualquier <button>/<input>/<select>/<textarea> que un
+   componente no termine de estilizar del todo cae al widget nativo del
+   sistema (en GTK/WebView2 eso puede ser oscuro sin importar el tema
+   elegido acá) en vez de a los colores de `--text`/`--card-bg`/`--border`.
+   Los selectores de clase de cada componente (más específicos que estos de
+   elemento) siguen ganando donde ya definen su propio look. */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--text);
+}
+
+/* `checkbox`/`range` quedan afuera: son controles con su propio dibujo
+   nativo (casillero, slider) — el reset de abajo es para campos de texto,
+   y aplicárselo también a esos les rompe la forma (appearance: none en un
+   checkbox borra la tilde; el padding/borde en un range se ve como una
+   caja alrededor del control en vez del slider en sí). */
+input:not([type='checkbox']):not([type='range']),
+textarea {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+/* En WebKitGTK el combo-box de <select> lo dibuja el motor de temas nativo
+   de GTK, que ignora `background`/`color` mientras no se le quite el
+   `appearance` — por eso seguía oscuro. Al sacarlo, el navegador dibuja el
+   cuadro él mismo (ahí sí respeta las variables), pero también se lleva la
+   flechita nativa del desplegable: se repone con dos gradientes en
+   diagonal (sin imagen, así usan `var(--text)` como cualquier otro color). */
+select {
+  background-color: var(--card-bg);
+  background-image: linear-gradient(45deg, transparent 50%, var(--text) 50%),
+    linear-gradient(135deg, var(--text) 50%, transparent 50%);
+  background-position: calc(100% - 17px) center, calc(100% - 12px) center;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 2rem 0.4rem 0.6rem;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+button {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 0.8rem;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 body {

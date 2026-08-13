@@ -20,7 +20,7 @@ pub fn set_locale(state: State<AppState>, locale: String) -> Result<(), AppError
 #[tauri::command]
 pub fn get_theme(state: State<AppState>) -> Result<String, AppError> {
     let conn = state.db();
-    Ok(queries::get_setting(&conn, "theme")?.unwrap_or_else(|| "dark".to_string()))
+    Ok(queries::get_setting(&conn, "theme")?.unwrap_or_else(|| "ocean".to_string()))
 }
 
 #[tauri::command]

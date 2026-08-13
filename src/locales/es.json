@@ -52,7 +52,8 @@
       "label": "Tema",
       "system": "Igual que el sistema",
       "dark": "Oscuro",
-      "light": "Claro"
+      "light": "Claro",
+      "ocean": "Océano"
     },
     "output_device": {
       "label": "Dispositivo de salida",

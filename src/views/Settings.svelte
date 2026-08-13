@@ -6,7 +6,7 @@
   import { getPathConfig, previewPathTemplate, setPathConfig } from '../lib/api/pathRouter'
   import { getYoutubeDownloadDir } from '../lib/api/youtube'
   import { getOutputDevice, getOutputDevices, setOutputDevice } from '../lib/api/audio'
-  import { setTheme, theme } from '../lib/stores/settings'
+  import { setTheme, theme, type ThemeName } from '../lib/stores/settings'
   import { errorKeyFrom } from '../lib/errorMap'
   import Icon from '../lib/components/Icon.svelte'
   import type { AppConfig, OutputDeviceInfo } from '../lib/types'
@@ -112,9 +112,11 @@
       value={$theme}
       on:change={(e) => {
         const value = (e.currentTarget as HTMLSelectElement).value
-        setTheme(value === 'light' || value === 'system' ? value : 'dark')
+        const valid: ThemeName[] = ['light', 'system', 'dark', 'ocean']
+        setTheme(valid.includes(value as ThemeName) ? (value as ThemeName) : 'ocean')
       }}
     >
+      <option value="ocean">{$_('settings.theme.ocean')}</option>
       <option value="system">{$_('settings.theme.system')}</option>
       <option value="dark">{$_('settings.theme.dark')}</option>
       <option value="light">{$_('settings.theme.light')}</option>

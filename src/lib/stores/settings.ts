@@ -1,9 +1,11 @@
 import { writable } from 'svelte/store'
 import { getTheme, setTheme as persistTheme } from '../api/settings'
 
-export type ThemeName = 'dark' | 'light' | 'system'
+export type ThemeName = 'dark' | 'light' | 'system' | 'ocean'
 
-export const theme = writable<ThemeName>('dark')
+const THEME_NAMES: ThemeName[] = ['dark', 'light', 'system', 'ocean']
+
+export const theme = writable<ThemeName>('ocean')
 
 function apply(value: ThemeName) {
   theme.set(value)
@@ -20,7 +22,7 @@ function apply(value: ThemeName) {
 /** Llamado una vez al arrancar: el tema persistido en SQLite manda. */
 export async function initTheme() {
   const value = await getTheme()
-  apply(value === 'light' || value === 'system' ? value : 'dark')
+  apply(THEME_NAMES.includes(value as ThemeName) ? (value as ThemeName) : 'ocean')
 }
 
 export function setTheme(value: ThemeName) {

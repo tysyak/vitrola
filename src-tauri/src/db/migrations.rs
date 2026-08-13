@@ -15,6 +15,7 @@ pub fn migrations() -> Migrations<'static> {
             "../../migrations/002_youtube_and_playlists.sql"
         )),
         M::up(include_str!("../../migrations/003_video_tags.sql")),
+        M::up(include_str!("../../migrations/004_default_theme_ocean.sql")),
     ])
 }
 
@@ -94,8 +95,33 @@ mod tests {
         );
         assert_eq!(
             queries::get_setting(&conn, "theme").unwrap(),
-            Some("dark".to_string())
+            Some("ocean".to_string())
         );
+    }
+
+    #[test]
+    fn migration_004_promotes_the_seeded_dark_default_to_ocean() {
+        // Simula una base creada antes de que existiera la migración 004
+        // (`theme` todavía en el valor semillado por 001): al migrar a la
+        // última versión, el default pasa a "ocean".
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        migrations().to_version(&mut conn, 3).unwrap();
+        assert_eq!(queries::get_setting(&conn, "theme").unwrap(), Some("dark".to_string()));
+
+        migrate_to_latest(&mut conn).unwrap();
+        assert_eq!(queries::get_setting(&conn, "theme").unwrap(), Some("ocean".to_string()));
+    }
+
+    #[test]
+    fn migration_004_does_not_override_an_explicitly_chosen_theme() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        migrations().to_version(&mut conn, 3).unwrap();
+        queries::set_setting(&conn, "theme", "light").unwrap();
+
+        migrate_to_latest(&mut conn).unwrap();
+        assert_eq!(queries::get_setting(&conn, "theme").unwrap(), Some("light".to_string()));
     }
 
     #[test]
