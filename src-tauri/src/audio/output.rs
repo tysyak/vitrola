@@ -52,6 +52,14 @@ mod tests {
         let _ = default_output_device();
     }
 
+    // En Windows sin ningún dispositivo de audio real (p. ej. una VM sin
+    // tarjeta de sonido), el backend WASAPI de `cpal` no devuelve un error
+    // al consultar `supported_output_configs()` — hace un access violation
+    // real (crash del proceso, no un panic capturable). No hay nada que el
+    // código de la app pueda hacer contra eso; se ignora en Windows para no
+    // tumbar la suite, igual que ya se hace con los tests que requieren
+    // hardware de audio real más abajo.
+    #[cfg_attr(windows, ignore)]
     #[test]
     fn matching_output_config_never_panics_for_an_unusual_spec() {
         if let Ok(device) = default_output_device() {

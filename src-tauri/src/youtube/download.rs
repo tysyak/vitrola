@@ -265,6 +265,9 @@ mod tests {
     /// Reproduce el 403 transitorio real (ver conversación): un binario
     /// `yt-dlp` de mentira que falla la primera vez y anda a la segunda —
     /// exactamente lo que se observó a mano contra la API real de YouTube.
+    /// Solo Unix: se basa en un script `/bin/sh` con permisos ejecutables,
+    /// que no existe como concepto en Windows.
+    #[cfg(unix)]
     #[tokio::test]
     async fn download_track_retries_a_transient_ytdlp_failure() {
         use std::os::unix::fs::PermissionsExt;
@@ -315,6 +318,8 @@ echo "/tmp/fake/final.opus"
         assert!(attempts >= 2, "se esperaba al menos un reintento, hubo {attempts} invocaciones");
     }
 
+    /// Solo Unix: mismo motivo que el test anterior (script `/bin/sh`).
+    #[cfg(unix)]
     #[tokio::test]
     async fn download_track_gives_up_after_max_attempts_of_persistent_failures() {
         use std::os::unix::fs::PermissionsExt;

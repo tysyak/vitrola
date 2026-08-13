@@ -85,6 +85,9 @@ pub(crate) fn classify_ytdlp_stderr(stderr: String) -> YoutubeError {
 mod tests {
     use super::*;
 
+    /// Solo Unix: usa `sleep`/`true` del sistema como sustituto genérico de
+    /// un proceso real; en Windows no existen como binarios en el PATH.
+    #[cfg(unix)]
     #[tokio::test]
     async fn run_with_timeout_gives_up_on_a_command_that_never_finishes() {
         let mut cmd = Command::new("sleep");
@@ -98,6 +101,8 @@ mod tests {
     /// dentro de un `tokio::select!`. Sin `kill_on_drop` esto pasaría igual
     /// (el `select!` no espera a la rama perdedora), pero confirma que
     /// perder la carrera no cuelga nada y devuelve rápido.
+    /// Solo Unix: mismo motivo que el test anterior (`sleep`).
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_notified_cancellation_wins_the_race_against_a_slow_process() {
         let notify = std::sync::Arc::new(tokio::sync::Notify::new());
@@ -119,9 +124,53 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(5));
     }
 
+    /// Solo Unix: mismo motivo que los anteriores (`true`).
+    #[cfg(unix)]
     #[tokio::test]
     async fn run_with_timeout_returns_the_output_of_a_fast_command() {
         let cmd = Command::new("true");
+        let result = run_with_timeout(cmd, Duration::from_secs(5)).await;
+        assert!(result.unwrap().status.success());
+    }
+
+    /// Equivalente Windows de los tres tests de arriba: usa `cmd.exe /c`
+    /// con `ping`/`exit` en vez de `sleep`/`true`, que no existen ahí.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn run_with_timeout_gives_up_on_a_command_that_never_finishes() {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/c", "ping -n 6 127.0.0.1 >NUL"]);
+        let result = run_with_timeout(cmd, Duration::from_millis(200)).await;
+        assert!(matches!(result, Err(YoutubeError::Timeout)));
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_notified_cancellation_wins_the_race_against_a_slow_process() {
+        let notify = std::sync::Arc::new(tokio::sync::Notify::new());
+        let notify_for_cancel = std::sync::Arc::clone(&notify);
+        tokio::spawn(async move {
+            notify_for_cancel.notify_one();
+        });
+
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/c", "ping -n 31 127.0.0.1 >NUL"]);
+
+        let start = std::time::Instant::now();
+        let result = tokio::select! {
+            result = run_with_timeout(cmd, Duration::from_secs(60)) => result,
+            _ = notify.notified() => Err(YoutubeError::Cancelled),
+        };
+
+        assert!(matches!(result, Err(YoutubeError::Cancelled)));
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn run_with_timeout_returns_the_output_of_a_fast_command() {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/c", "exit 0"]);
         let result = run_with_timeout(cmd, Duration::from_secs(5)).await;
         assert!(result.unwrap().status.success());
     }
