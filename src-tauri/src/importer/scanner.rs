@@ -10,7 +10,7 @@ use crate::db::models::NewTrack;
 use crate::db::queries;
 use crate::error::{DbError, ImporterError};
 
-use super::cover::find_cover;
+use super::cover::{cache_embedded_cover, embedded_picture, find_cover};
 use super::hasher::hash_file;
 
 const AUDIO_EXTENSIONS: &[&str] = &[
@@ -82,7 +82,7 @@ fn non_empty(value: Option<String>) -> Option<String> {
 
 fn scan_file(
     path: &Path,
-    cover_cache: &mut HashMap<PathBuf, Option<PathBuf>>,
+    cover_cache: &mut HashMap<PathBuf, PathBuf>,
 ) -> Result<ScannedTrack, ImporterError> {
     let format = path
         .extension()
@@ -116,11 +116,28 @@ fn scan_file(
         .as_ref()
         .map(|f| f.properties().duration().as_secs() as u32);
 
+    // Resolución de portada: primero un `cover.{jpg,png}` junto a los
+    // archivos de audio; si no hay, la primera portada embebida que
+    // aparezca entre las pistas de este álbum. A diferencia del sibling
+    // file, un fallo (esta pista concreta sin portada embebida) no se
+    // cachea como definitivo: la próxima pista del mismo directorio vuelve
+    // a intentarlo, hasta encontrar una o agotar el álbum — así "buscar en
+    // todas las canciones del álbum" no depende de qué pista se escanea
+    // primero.
     let cover_path = match path.parent() {
-        Some(dir) => cover_cache
-            .entry(dir.to_path_buf())
-            .or_insert_with(|| find_cover(dir))
-            .clone(),
+        Some(dir) => match cover_cache.get(dir) {
+            Some(cached) => Some(cached.clone()),
+            None => {
+                let resolved = find_cover(dir).or_else(|| {
+                    tag.and_then(embedded_picture)
+                        .and_then(|(data, mime)| cache_embedded_cover(&data, &mime).ok())
+                });
+                if let Some(path) = &resolved {
+                    cover_cache.insert(dir.to_path_buf(), path.clone());
+                }
+                resolved
+            }
+        },
         None => None,
     };
 
@@ -343,6 +360,81 @@ mod tests {
             assert!(!update.current_file.is_empty());
         }
         assert_eq!(updates.last().unwrap().scanned, updates.last().unwrap().total);
+    }
+
+    /// Sin `cover.jpg` junto a los archivos, pero con una portada embebida
+    /// en los metadatos de la única pista del álbum: debe extraerla y
+    /// cachearla en disco en vez de dejar el álbum sin portada.
+    #[test]
+    fn scan_library_falls_back_to_embedded_picture_when_no_cover_file_exists() {
+        use crate::tagging::lofty_io::{write_tags, TagSnapshot};
+        use lofty::picture::MimeType;
+
+        let dir = tempfile::tempdir().unwrap();
+        let album_dir = dir.path().join("Daft Punk").join("Discovery");
+        std::fs::create_dir_all(&album_dir).unwrap();
+        let track_path = album_dir.join("01 - One More Time.wav");
+        crate::test_support::write_test_wav(&track_path, 44_100, 4_410);
+
+        let picture_bytes = b"fake-embedded-cover-bytes".to_vec();
+        write_tags(
+            &track_path,
+            &TagSnapshot {
+                picture: Some((picture_bytes.clone(), MimeType::Png)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let tracks = scan_library(dir.path()).unwrap();
+        assert_eq!(tracks.len(), 1);
+
+        let cover_path = tracks[0]
+            .cover_path
+            .clone()
+            .expect("se esperaba una portada extraída de los metadatos");
+        assert_eq!(std::fs::read(&cover_path).unwrap(), picture_bytes);
+    }
+
+    /// Dos pistas del mismo álbum: una sin portada embebida, otra sí.
+    /// `WalkDir` no garantiza el orden de escaneo dentro de un directorio,
+    /// así que la aserción no depende de cuál se procese primero — solo de
+    /// que el álbum termine con la portada resuelta de todos modos. La
+    /// lógica anterior cacheaba `None` apenas la primera pista escaneada no
+    /// traía portada, dejando el álbum entero sin portada aunque la otra
+    /// pista sí tuviera una real.
+    #[test]
+    fn scan_library_checks_every_track_of_the_album_before_giving_up() {
+        use crate::tagging::lofty_io::{write_tags, TagSnapshot};
+        use lofty::picture::MimeType;
+
+        let dir = tempfile::tempdir().unwrap();
+        let album_dir = dir.path().join("Varios").join("Sin Portada Suelta");
+        std::fs::create_dir_all(&album_dir).unwrap();
+
+        let without_picture = album_dir.join("01 - Sin portada.wav");
+        crate::test_support::write_test_wav(&without_picture, 44_100, 4_410);
+
+        let with_picture = album_dir.join("02 - Con portada.wav");
+        crate::test_support::write_test_wav(&with_picture, 44_100, 4_410);
+        let picture_bytes = b"segunda-pista-si-tiene".to_vec();
+        write_tags(
+            &with_picture,
+            &TagSnapshot {
+                picture: Some((picture_bytes.clone(), MimeType::Jpeg)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let tracks = scan_library(dir.path()).unwrap();
+        assert_eq!(tracks.len(), 2);
+
+        let covers: Vec<_> = tracks.iter().filter_map(|t| t.cover_path.clone()).collect();
+        assert!(!covers.is_empty(), "el álbum debería tener una portada resuelta");
+        for cover in &covers {
+            assert_eq!(std::fs::read(cover).unwrap(), picture_bytes);
+        }
     }
 
     #[test]
