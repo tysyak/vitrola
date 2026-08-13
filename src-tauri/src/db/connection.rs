@@ -4,13 +4,17 @@ use rusqlite::Connection;
 
 use crate::error::DbError;
 
-use super::migrations::migrate_to_latest;
+use super::migrations::{backup_before_migration, migrate_to_latest};
 
 /// Abre (o crea) la base de datos SQLite en `path`, aplica los PRAGMA
-/// necesarios y corre las migraciones pendientes hasta la última versión.
+/// necesarios, respalda el archivo si hay migraciones pendientes por
+/// aplicar (ver `backup_before_migration`) y corre esas migraciones hasta
+/// la última versión.
 pub fn open<P: AsRef<Path>>(path: P) -> Result<Connection, DbError> {
+    let path = path.as_ref();
     let mut conn = Connection::open(path)?;
     configure(&conn)?;
+    backup_before_migration(&conn, path)?;
     migrate_to_latest(&mut conn)?;
     Ok(conn)
 }

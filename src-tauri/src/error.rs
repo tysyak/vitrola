@@ -23,6 +23,8 @@ pub enum DbError {
     Migration(#[from] rusqlite_migration::Error),
     #[error("no se pudo determinar el directorio de datos de la aplicación")]
     NoAppDataDir,
+    #[error("error de E/S al respaldar la base de datos antes de migrar: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 impl ErrorCode for DbError {
@@ -31,6 +33,7 @@ impl ErrorCode for DbError {
             DbError::Connection(_) => "ERR_DB_CONNECTION",
             DbError::Migration(_) => "ERR_DB_MIGRATION",
             DbError::NoAppDataDir => "ERR_DB_NO_APP_DATA_DIR",
+            DbError::Io(_) => "ERR_DB_IO",
         }
     }
 }
