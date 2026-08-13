@@ -1,5 +1,5 @@
-/// Caracteres ilegales en nombres de archivo/directorio (ver CLAUDE.md
-/// módulo 9): `/ \ : * ? " < > |`.
+/// Caracteres ilegales en nombres de archivo/directorio:
+/// `/ \ : * ? " < > |`.
 const ILLEGAL_CHARS: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
 /// Limpia un único segmento de ruta (sin `/` de por medio).

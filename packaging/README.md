@@ -5,8 +5,8 @@ de contenedores aislados, sin tocar herramientas del sistema del
 desarrollador. No forma parte del loop de desarrollo normal
 (`npm run tauri dev`): es responsabilidad de quien corte una release.
 
-Funciona con **Podman** (el motor recomendado en este proyecto, ver
-`CLAUDE.md`) o con **Docker**, indistintamente.
+Funciona con **Podman** (el motor recomendado en este proyecto) o con
+**Docker**, indistintamente.
 
 ## Requisitos previos
 

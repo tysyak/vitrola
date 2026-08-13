@@ -7,7 +7,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-# Motor de contenedores: podman por defecto (ver CLAUDE.md, módulo 7).
+# Motor de contenedores: podman por defecto.
 # Se puede forzar con `CONTAINER_ENGINE=docker ./packaging/build.sh` o cae
 # a docker automáticamente si no hay podman instalado.
 if [ -n "${CONTAINER_ENGINE:-}" ]; then

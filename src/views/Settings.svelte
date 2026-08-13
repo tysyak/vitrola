@@ -19,9 +19,9 @@
     format_playlist: 'settings.templates.playlist',
     format_mix: 'settings.templates.mix',
   }
-  /** Los placeholders "de fábrica" que documenta cada plantilla (ver
-   * CLAUDE.md, módulo 9) — el motor de renderizado en Rust en realidad
-   * acepta cualquiera de estos en cualquier plantilla, pero limitarlos acá
+  /** Los placeholders "de fábrica" que documenta cada plantilla — el motor
+   * de renderizado en Rust en realidad acepta cualquiera de estos en
+   * cualquier plantilla, pero limitarlos acá
    * a los que tienen sentido por tipo evita ofrecer opciones confusas
    * (p. ej. `playlist_name` dentro de la plantilla de pista suelta). */
   const templatePlaceholders: Record<TemplateKey, string[]> = {

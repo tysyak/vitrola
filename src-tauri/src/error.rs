@@ -1,6 +1,6 @@
 //! Códigos de error/estado constantes compartidos con el frontend.
 //!
-//! Normativa (ver CLAUDE.md): Rust nunca emite strings localizados. Cada
+//! Normativa: Rust nunca emite strings localizados. Cada
 //! variante de error expone un código SCREAMING_SNAKE_CASE estable
 //! (`code()`); el frontend traduce ese código a través de `errorMap.ts` +
 //! svelte-i18n. Los códigos de éxito/progreso (p. ej. `SYNC_OK`) no son
