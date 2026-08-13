@@ -3,6 +3,7 @@
 //! `cpal`, orquestadas desde un hilo dedicado controlado por `mpsc`.
 
 pub mod decoder;
+#[cfg(target_os = "linux")]
 pub mod mpris;
 pub mod output;
 pub mod player;

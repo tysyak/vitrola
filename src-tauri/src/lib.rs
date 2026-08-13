@@ -56,9 +56,14 @@ pub fn run() {
       // Servicio MPRIS (D-Bus): expone lo que está sonando al widget de
       // medios del escritorio/playerctl/teclas multimedia. Corre en su
       // propio hilo (ver audio::mpris) y nunca bloquea el arranque de la
-      // app si el bus de sesión no está disponible.
-      let audio = app.state::<AppState>().audio.clone();
-      audio::mpris::spawn(audio, app.handle().clone());
+      // app si el bus de sesión no está disponible. Es exclusivo de Linux
+      // (D-Bus no existe en Windows/macOS); un futuro port a Windows usaría
+      // SMTC en su lugar, detrás del mismo cfg.
+      #[cfg(target_os = "linux")]
+      {
+        let audio = app.state::<AppState>().audio.clone();
+        audio::mpris::spawn(audio, app.handle().clone());
+      }
 
       Ok(())
     })

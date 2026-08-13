@@ -42,8 +42,11 @@ rayon = "1.10.0"
 governor = "0.10.4"
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls", "query"] }
 rustfft = "6.4.1"
-mpris-server = { version = "0.10.0", features = ["tokio"] }
 url = "2.5.8"
+
+# MPRIS (D-Bus) es exclusivo de Linux: no existe un bus D-Bus en Windows/macOS.
+[target.'cfg(target_os = "linux")'.dependencies]
+mpris-server = { version = "0.10.0", features = ["tokio"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
