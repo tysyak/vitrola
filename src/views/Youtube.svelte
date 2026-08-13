@@ -12,7 +12,6 @@
     probeYoutubeUrl,
     setVideoTags,
   } from '../lib/api/youtube'
-  import { addTrackToPlaylist, getPlaylists } from '../lib/api/playlists'
   import { errorKeyFrom, isAppErrorPayload } from '../lib/errorMap'
   import { finishBackgroundTask, startBackgroundTask } from '../lib/stores/backgroundTasks'
   import { playFromQueue } from '../lib/stores/player'
@@ -21,7 +20,7 @@
   import TrackTable from '../lib/components/TrackTable.svelte'
   import type { TrackRowAction } from '../lib/components/TrackTable.svelte'
   import VideoPlayer from '../lib/components/VideoPlayer.svelte'
-  import type { DownloadMode, PlaylistSummary, Track, YoutubeProbeResult, YoutubeVideoInfo } from '../lib/types'
+  import type { DownloadMode, Track, YoutubeProbeResult, YoutubeVideoInfo } from '../lib/types'
 
   let url = ''
   let analyzing = false
@@ -40,8 +39,6 @@
   let previewingId: string | null = null
   let previewLoadingId: string | null = null
   let downloadedSearchTerm = ''
-  let addingToPlaylistFor: Track | null = null
-  let playlistOptions: PlaylistSummary[] = []
 
   $: filteredDownloadedTracks = downloadedTracks.filter((t) =>
     t.title.toLowerCase().includes(downloadedSearchTerm.trim().toLowerCase()),
@@ -249,34 +246,8 @@
     editingTagsFor = null
   }
 
-  async function openAddToPlaylist(track: Track) {
-    addingToPlaylistFor = track
-    errorKey = null
-    try {
-      playlistOptions = await getPlaylists()
-    } catch (err) {
-      errorKey = errorKeyFrom(err)
-    }
-  }
-
-  async function addToPlaylist(playlistId: number) {
-    if (!addingToPlaylistFor) return
-    try {
-      await addTrackToPlaylist(playlistId, 'youtube', addingToPlaylistFor.id)
-    } catch (err) {
-      errorKey = errorKeyFrom(err)
-    } finally {
-      addingToPlaylistFor = null
-    }
-  }
-
   function trackActions(track: Track): TrackRowAction[] {
     return [
-      {
-        icon: 'playlists',
-        title: $_('youtube.add_to_playlist'),
-        onClick: openAddToPlaylist,
-      },
       {
         icon: 'tag',
         title: $_('youtube.edit_tags'),
@@ -432,22 +403,6 @@
       <input type="text" placeholder={$_('playlists.tags_placeholder')} bind:value={tagsDraft} />
       <button on:click={saveTags}>{$_('common.save')}</button>
       <button on:click={() => (editingTagsFor = null)}>{$_('common.cancel')}</button>
-    </div>
-  {/if}
-
-  {#if addingToPlaylistFor}
-    <div class="tags-panel">
-      <span>{$_('playlists.add_track_button')}: <strong>{addingToPlaylistFor.title}</strong></span>
-      {#if playlistOptions.length === 0}
-        <span class="meta">{$_('playlists.empty')}</span>
-      {:else}
-        <div class="playlist-picker">
-          {#each playlistOptions as playlist (playlist.id)}
-            <button on:click={() => addToPlaylist(playlist.id)}>{playlist.name}</button>
-          {/each}
-        </div>
-      {/if}
-      <button on:click={() => (addingToPlaylistFor = null)}>{$_('common.cancel')}</button>
     </div>
   {/if}
 
@@ -678,12 +633,6 @@
   .tags-panel input {
     flex-grow: 1;
     padding: 0.35rem 0.6rem;
-  }
-  .playlist-picker {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    flex-grow: 1;
   }
   .downloaded-search {
     width: 100%;

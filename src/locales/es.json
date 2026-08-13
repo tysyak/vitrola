@@ -104,7 +104,8 @@
     "queue_add": "Añadir a la cola",
     "queue_remove": "Quitar de la cola",
     "queue_clear": "Vaciar cola",
-    "volume": "Volumen"
+    "volume": "Volumen",
+    "add_to_playlist": "Agregar a una lista"
   },
   "errors": {
     "unknown": "Ocurrió un error inesperado"
@@ -148,7 +149,6 @@
     "verifying": "Verificando...",
     "confirm_remove_unavailable": "\"{title}\" ya no está disponible en YouTube. ¿Eliminarla de tu biblioteca?",
     "edit_tags": "Editar tags",
-    "add_to_playlist": "Agregar a una lista",
     "search_downloaded_placeholder": "Buscar en lo descargado...",
     "errors": {
       "ytdlp_not_found": "No se encontró yt-dlp. Revisa la ruta configurada en Ajustes.",

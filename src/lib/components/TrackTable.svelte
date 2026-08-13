@@ -15,7 +15,10 @@
   import { currentTrack, playbackState, playFromQueue } from '../stores/player'
   import { addToQueue } from '../stores/queue'
   import { coverArtSrc } from '../coverArt'
+  import { addTrackToPlaylist, getPlaylists } from '../api/playlists'
+  import { errorKeyFrom } from '../errorMap'
   import Icon from './Icon.svelte'
+  import type { PlaylistSummary } from '../types'
 
   export let tracks: Track[]
   /** Oculta la columna Álbum cuando ya estamos dentro del detalle de un álbum. */
@@ -34,6 +37,10 @@
    * verificar/eliminar/editar tags de un ítem descargado.
    */
   export let extraActions: (track: Track) => TrackRowAction[] = () => []
+
+  let addingToPlaylistFor: Track | null = null
+  let playlistOptions: PlaylistSummary[] = []
+  let errorKey: string | null = null
 
   function formatDuration(seconds: number | null): string {
     if (seconds === null) return '—'
@@ -61,6 +68,30 @@
 
   function handleAddToQueue(track: Track) {
     addToQueue(track)
+  }
+
+  /** Disponible para cualquier pista sin importar su origen: `track.origin`
+   * ya distingue local/YouTube, así que no hace falta que cada vista
+   * (Canciones, Álbum, Artista, YouTube...) implemente esto por su cuenta. */
+  async function openAddToPlaylist(track: Track) {
+    addingToPlaylistFor = track
+    errorKey = null
+    try {
+      playlistOptions = await getPlaylists()
+    } catch (err) {
+      errorKey = errorKeyFrom(err)
+    }
+  }
+
+  async function addToPlaylist(playlistId: number) {
+    if (!addingToPlaylistFor) return
+    try {
+      await addTrackToPlaylist(playlistId, addingToPlaylistFor.origin, addingToPlaylistFor.id)
+    } catch (err) {
+      errorKey = errorKeyFrom(err)
+    } finally {
+      addingToPlaylistFor = null
+    }
   }
 </script>
 
@@ -115,6 +146,13 @@
               >
                 +
               </button>
+              <button
+                class="remove-button"
+                on:click={() => openAddToPlaylist(track)}
+                title={$_('player.add_to_playlist')}
+              >
+                <Icon name="playlists" size={14} />
+              </button>
               {#each extraActions(track) as action (action.title)}
                 <button
                   class="remove-button"
@@ -140,6 +178,26 @@
       {/each}
     </tbody>
   </table>
+{/if}
+
+{#if errorKey}
+  <p class="error">{$_(errorKey)}</p>
+{/if}
+
+{#if addingToPlaylistFor}
+  <div class="add-to-playlist-panel">
+    <span>{$_('playlists.add_track_button')}: <strong>{addingToPlaylistFor.title}</strong></span>
+    {#if playlistOptions.length === 0}
+      <span class="meta">{$_('playlists.empty')}</span>
+    {:else}
+      <div class="playlist-picker">
+        {#each playlistOptions as playlist (playlist.id)}
+          <button on:click={() => addToPlaylist(playlist.id)}>{playlist.name}</button>
+        {/each}
+      </div>
+    {/if}
+    <button on:click={() => (addingToPlaylistFor = null)}>{$_('common.cancel')}</button>
+  </div>
 {/if}
 
 <style>
@@ -253,5 +311,27 @@
   .empty {
     color: var(--text);
     opacity: 0.7;
+  }
+  .error {
+    color: #e5484d;
+  }
+  .add-to-playlist-panel {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-top: 0.8rem;
+    font-size: 0.9em;
+  }
+  .add-to-playlist-panel .meta {
+    opacity: 0.7;
+  }
+  .playlist-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    flex-grow: 1;
   }
 </style>
