@@ -99,7 +99,7 @@
     <p class="empty">{$_('common.no_results')}</p>
   {:else}
     <div class="grid">
-      {#each filteredAlbums as album (album.title)}
+      {#each filteredAlbums as album (`${album.title}-${album.artist ?? ''}`)}
         <button class="card" on:click={() => openAlbum(album)}>
           <div class="cover empty"></div>
           <strong class="title" title={album.title}>{album.title}</strong>
