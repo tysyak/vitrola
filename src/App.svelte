@@ -10,6 +10,7 @@
   import Artists from './views/Artists.svelte'
   import Devices from './views/Devices.svelte'
   import Library from './views/Library.svelte'
+  import Mpd from './views/Mpd.svelte'
   import QueueView from './views/Queue.svelte'
   import Settings from './views/Settings.svelte'
   import Youtube from './views/Youtube.svelte'
@@ -69,6 +70,8 @@
         <Playlists />
       {:else if $currentView === 'playlist-detail'}
         <PlaylistDetail />
+      {:else if $currentView === 'mpd'}
+        <Mpd />
       {:else}
         <Settings />
       {/if}

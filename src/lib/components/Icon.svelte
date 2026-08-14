@@ -21,6 +21,7 @@
     | 'search'
     | 'close'
     | 'arrow-up'
+    | 'mpd-remote'
 </script>
 
 <script lang="ts">
@@ -119,5 +120,9 @@
   {:else if name === 'arrow-up'}
     <line x1="12" y1="19" x2="12" y2="6" />
     <path d="M6 12l6-6 6 6" />
+  {:else if name === 'mpd-remote'}
+    <rect x="3" y="14" width="6" height="5" rx="1.2" />
+    <path d="M6 10.5a8 8 0 0 1 8 8" />
+    <path d="M6 6.2a12.3 12.3 0 0 1 12.3 12.3" />
   {/if}
 </svg>

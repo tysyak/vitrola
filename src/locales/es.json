@@ -10,7 +10,8 @@
     "devices": "Dispositivos",
     "settings": "Ajustes",
     "playlists": "Listas de reproducción",
-    "youtube": "YouTube"
+    "youtube": "YouTube",
+    "mpd": "MPD"
   },
   "library": {
     "import_button": "Importar biblioteca",
@@ -176,6 +177,46 @@
     "errors": {
       "duplicate_name": "Ya existe una lista de reproducción con ese nombre.",
       "not_found": "La lista de reproducción no existe."
+    }
+  },
+  "mpd": {
+    "title": "MPD",
+    "random": "Aleatorio",
+    "repeat": "Repetir",
+    "connection": {
+      "title": "Conexión",
+      "host_label": "Host",
+      "port_label": "Puerto",
+      "password_label": "Contraseña",
+      "password_placeholder": "Dejar en blanco para no cambiar",
+      "save_button": "Guardar",
+      "disconnect_button": "Olvidar conexión"
+    },
+    "status": {
+      "connected": "Conectado",
+      "connecting": "Conectando...",
+      "disconnected": "Desconectado"
+    },
+    "queue": {
+      "empty": "La cola de MPD está vacía",
+      "remove": "Quitar",
+      "clear": "Vaciar cola",
+      "clear_confirm": "¿Vaciar toda la cola de MPD?"
+    },
+    "search": {
+      "title": "Buscar en MPD",
+      "placeholder": "Buscar en la biblioteca de MPD...",
+      "button": "Buscar",
+      "add_to_queue": "Agregar a la cola",
+      "empty": "Sin resultados"
+    },
+    "errors": {
+      "io": "Error de conexión con el servidor MPD.",
+      "connection_refused": "No se pudo conectar al servidor MPD. Revisa el host y el puerto.",
+      "not_connected": "No hay una conexión activa con MPD.",
+      "protocol": "El servidor MPD devolvió una respuesta inesperada.",
+      "auth_failed": "Contraseña incorrecta para el servidor MPD.",
+      "timeout": "El servidor MPD tardó demasiado en responder."
     }
   }
 }

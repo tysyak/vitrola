@@ -22,6 +22,12 @@ const errorMap: Record<string, string> = {
   ERR_YOUTUBE_TIMEOUT: 'youtube.errors.timeout',
   ERR_PLAYLIST_DUPLICATE_NAME: 'playlists.errors.duplicate_name',
   ERR_PLAYLIST_NOT_FOUND: 'playlists.errors.not_found',
+  ERR_MPD_IO: 'mpd.errors.io',
+  ERR_MPD_CONNECTION_REFUSED: 'mpd.errors.connection_refused',
+  ERR_MPD_NOT_CONNECTED: 'mpd.errors.not_connected',
+  ERR_MPD_PROTOCOL: 'mpd.errors.protocol',
+  ERR_MPD_AUTH_FAILED: 'mpd.errors.auth_failed',
+  ERR_MPD_TIMEOUT: 'mpd.errors.timeout',
 }
 
 export function resolveErrorKey(code: string | undefined | null): string {
