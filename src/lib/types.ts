@@ -213,3 +213,15 @@ export interface MpdConfig {
   port: number | null
   has_password: boolean
 }
+
+/** MPD no tiene ids de álbum/artista — el nombre es la clave, igual que `AlbumSummary` local. */
+export interface MpdAlbumSummary {
+  title: string
+  artist: string | null
+  song_count: number
+}
+
+export interface MpdArtistSummary {
+  name: string
+  song_count: number
+}

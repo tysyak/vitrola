@@ -3,7 +3,9 @@
   import { _ } from 'svelte-i18n'
   import { getMpdConfig } from '../lib/api/mpd'
   import Icon from '../lib/components/Icon.svelte'
+  import MpdAlbumsTab from '../lib/components/MpdAlbumsTab.svelte'
   import MpdArt from '../lib/components/MpdArt.svelte'
+  import MpdArtistsTab from '../lib/components/MpdArtistsTab.svelte'
   import MpdSongRow from '../lib/components/MpdSongRow.svelte'
   import { errorKeyFrom } from '../lib/errorMap'
   import {
@@ -119,6 +121,9 @@
     void refreshAll()
   })
 
+  type MpdTab = 'player' | 'albums' | 'artists'
+  let activeTab: MpdTab = 'player'
+
   $: isConnected = $mpdConnectionState === 'Connected'
   $: currentSongId = $mpdStatus?.song_id ?? null
 </script>
@@ -171,6 +176,24 @@
   </fieldset>
 
   {#if isConnected}
+    <div class="tabs">
+      <button class:active={activeTab === 'player'} on:click={() => (activeTab = 'player')}>
+        {$_('mpd.tabs.player')}
+      </button>
+      <button class:active={activeTab === 'albums'} on:click={() => (activeTab = 'albums')}>
+        {$_('menu.albums')}
+      </button>
+      <button class:active={activeTab === 'artists'} on:click={() => (activeTab = 'artists')}>
+        {$_('menu.artists')}
+      </button>
+    </div>
+  {/if}
+
+  {#if isConnected && activeTab === 'albums'}
+    <MpdAlbumsTab />
+  {:else if isConnected && activeTab === 'artists'}
+    <MpdArtistsTab />
+  {:else if isConnected}
     <fieldset class="transport-fieldset">
       <legend>{$_('mpd.title')}</legend>
       <div class="now-playing">
@@ -288,13 +311,40 @@
   section {
     padding: 1.5rem;
     width: 100%;
-    max-width: 640px;
   }
   fieldset {
     border: 1px solid var(--border);
     border-radius: 8px;
     margin-bottom: 1rem;
     padding: 0.8rem 1rem;
+  }
+  .connection-fieldset,
+  .transport-fieldset {
+    max-width: 640px;
+  }
+  .tabs {
+    display: flex;
+    gap: 0.4rem;
+    margin-bottom: 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .tabs button {
+    background: none;
+    border: none;
+    padding: 0.5rem 0.9rem;
+    color: var(--text);
+    opacity: 0.7;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+  }
+  .tabs button:hover {
+    opacity: 1;
+  }
+  .tabs button.active {
+    opacity: 1;
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
   }
   label {
     display: block;

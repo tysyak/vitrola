@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { MpdConfig, MpdConnectionState, MpdSong, MpdStatus } from '../types'
+import type { MpdAlbumSummary, MpdArtistSummary, MpdConfig, MpdConnectionState, MpdSong, MpdStatus } from '../types'
 
 export const getMpdConfig = () => invoke<MpdConfig>('get_mpd_config')
 /** `password: null` no toca la guardada; `''` la borra; cualquier otro valor la reemplaza. */
@@ -30,3 +30,8 @@ export const mpdClearQueue = () => invoke<void>('mpd_clear_queue')
 
 /** Carátula embebida o de carpeta para `uri` (ver `mpd::art`), ya cacheada en disco. */
 export const getMpdArt = (uri: string) => invoke<string | null>('get_mpd_art', { uri })
+
+export const getMpdAlbums = () => invoke<MpdAlbumSummary[]>('get_mpd_albums')
+export const getMpdArtists = () => invoke<MpdArtistSummary[]>('get_mpd_artists')
+export const getMpdAlbumSongs = (album: string) => invoke<MpdSong[]>('get_mpd_album_songs', { album })
+export const getMpdArtistSongs = (artist: string) => invoke<MpdSong[]>('get_mpd_artist_songs', { artist })

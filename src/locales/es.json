@@ -183,6 +183,9 @@
     "title": "MPD",
     "random": "Aleatorio",
     "repeat": "Repetir",
+    "tabs": {
+      "player": "Reproductor"
+    },
     "connection": {
       "title": "Conexión",
       "host_label": "Host",
