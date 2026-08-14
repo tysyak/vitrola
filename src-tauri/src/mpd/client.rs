@@ -24,7 +24,7 @@ use crate::error::MpdError;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const RECONNECT_BACKOFF: Duration = Duration::from_secs(3);
 const IDLE_READ_TIMEOUT: Duration = Duration::from_millis(250);
-const COMMAND_READ_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const COMMAND_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 const EVENT_CONNECTION_STATE: &str = "vitrola://mpd-connection-state";
 const EVENT_STATUS: &str = "vitrola://mpd-status";
@@ -337,7 +337,7 @@ fn is_fatal(err: &MpdError) -> bool {
     matches!(err, MpdError::Io(_))
 }
 
-fn read_line(reader: &mut BufReader<TcpStream>, timeout: Duration) -> Result<String, MpdError> {
+pub(crate) fn read_line(reader: &mut BufReader<TcpStream>, timeout: Duration) -> Result<String, MpdError> {
     reader.get_ref().set_read_timeout(Some(timeout))?;
     let mut line = String::new();
     let n = reader.read_line(&mut line)?;
@@ -350,7 +350,7 @@ fn read_line(reader: &mut BufReader<TcpStream>, timeout: Duration) -> Result<Str
     Ok(line.trim_end_matches(['\r', '\n']).to_string())
 }
 
-fn send_command(reader: &mut BufReader<TcpStream>, command: &str) -> Result<(), MpdError> {
+pub(crate) fn send_command(reader: &mut BufReader<TcpStream>, command: &str) -> Result<(), MpdError> {
     let stream = reader.get_mut();
     stream.write_all(command.as_bytes())?;
     stream.write_all(b"\n")?;
@@ -373,12 +373,12 @@ fn read_response(reader: &mut BufReader<TcpStream>, timeout: Duration) -> Result
     }
 }
 
-fn send_and_read(reader: &mut BufReader<TcpStream>, command: &str) -> Result<String, MpdError> {
+pub(crate) fn send_and_read(reader: &mut BufReader<TcpStream>, command: &str) -> Result<String, MpdError> {
     send_command(reader, command)?;
     read_response(reader, COMMAND_READ_TIMEOUT)
 }
 
-fn connect_and_handshake(config: &MpdConnectionConfig) -> Result<BufReader<TcpStream>, MpdError> {
+pub(crate) fn connect_and_handshake(config: &MpdConnectionConfig) -> Result<BufReader<TcpStream>, MpdError> {
     let addr = resolve_addr(config)?;
     let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).map_err(classify_connect_error)?;
     stream.set_nodelay(true).ok();
@@ -622,65 +622,7 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Levanta una instancia real de `mpd` (binario del sistema) con un
-    /// `music_directory`/estado propios en un directorio temporal y una
-    /// salida de audio `null`, escuchando en un puerto libre elegido al
-    /// azar. Requiere el binario `mpd` en el `PATH` — por eso todo lo que
-    /// lo usa está `#[ignore]`, igual que los tests de `transcode::ffmpeg`
-    /// que requieren el `ffmpeg` real del sistema.
-    fn spawn_test_mpd() -> (std::process::Child, u16, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("music")).unwrap();
-        std::fs::create_dir_all(dir.path().join("playlists")).unwrap();
-
-        // Reservar el puerto con un bind propio y soltarlo enseguida: hay
-        // una ventana de carrera teórica, pero es el mismo truco estándar
-        // para "dame un puerto libre" en tests, y de sobra suficiente acá.
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-
-        let config_path = dir.path().join("mpd.conf");
-        std::fs::write(
-            &config_path,
-            format!(
-                "music_directory \"{}\"\n\
-                 playlist_directory \"{}\"\n\
-                 db_file \"{}\"\n\
-                 log_file \"{}\"\n\
-                 pid_file \"{}\"\n\
-                 state_file \"{}\"\n\
-                 port \"{port}\"\n\
-                 bind_to_address \"127.0.0.1\"\n\
-                 audio_output {{\n    type \"null\"\n    name \"null\"\n}}\n",
-                dir.path().join("music").display(),
-                dir.path().join("playlists").display(),
-                dir.path().join("mpd.db").display(),
-                dir.path().join("mpd.log").display(),
-                dir.path().join("mpd.pid").display(),
-                dir.path().join("mpd.state").display(),
-            ),
-        )
-        .unwrap();
-
-        let child = std::process::Command::new("mpd")
-            .arg("--no-daemon")
-            .arg(&config_path)
-            .spawn()
-            .expect("se necesita el binario `mpd` en el PATH para este test");
-
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            if TcpStream::connect(("127.0.0.1", port)).is_ok() {
-                break;
-            }
-            if Instant::now() >= deadline {
-                panic!("mpd no levantó a tiempo");
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-
-        (child, port, dir)
-    }
+    use crate::test_support::spawn_test_mpd;
 
     #[test]
     #[ignore]

@@ -154,3 +154,19 @@ pub async fn mpd_remove_from_queue(state: State<'_, AppState>, song_id: u32) -> 
 pub async fn mpd_clear_queue(state: State<'_, AppState>) -> Result<(), AppError> {
     Ok(state.mpd.clear_queue().await?)
 }
+
+/// Carátula de `uri` (embebida en el archivo, o de carpeta como respaldo
+/// — ver `mpd::art`), cacheada en disco. `None` si no hay conexión
+/// configurada o la canción no tiene carátula; ninguno de los dos casos
+/// es un error.
+#[tauri::command]
+pub async fn get_mpd_art(state: State<'_, AppState>, uri: String) -> Result<Option<String>, AppError> {
+    let Some(config) = state.mpd.connection_config() else {
+        return Ok(None);
+    };
+    let result = tokio::task::spawn_blocking(move || crate::mpd::art::fetch_and_cache(&config, &uri))
+        .await
+        .map_err(|_| crate::error::MpdError::Io(std::io::Error::other("tarea de carátula cancelada")))?;
+    let path = result?;
+    Ok(path.map(|p| p.to_string_lossy().into_owned()))
+}
