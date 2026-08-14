@@ -1,9 +1,9 @@
-//! Conexión persistente con un servidor MPD externo (module MPD, ver
-//! CLAUDE.md). Vive en su propio hilo, igual que `audio::player` — la
-//! diferencia es que en vez de `cpal` hay un `TcpStream` de por medio, y
-//! cada comando de control es un viaje de red que sí puede fallar, así
-//! que cada uno lleva su propio canal de respuesta (`oneshot`) en vez de
-//! dispararse a ciegas como hace `AudioPlayer`.
+//! Conexión persistente con un servidor MPD externo. Vive en su propio
+//! hilo, igual que `audio::player` — la diferencia es que en vez de
+//! `cpal` hay un `TcpStream` de por medio, y cada comando de control es
+//! un viaje de red que sí puede fallar, así que cada uno lleva su propio
+//! canal de respuesta (`oneshot`) en vez de dispararse a ciegas como hace
+//! `AudioPlayer`.
 //!
 //! El bucle de espera usa el comando `idle` de MPD (bloquea del lado del
 //! servidor hasta que algo cambia) en vez de sondear — así el frontend se
@@ -616,5 +616,157 @@ fn run(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Levanta una instancia real de `mpd` (binario del sistema) con un
+    /// `music_directory`/estado propios en un directorio temporal y una
+    /// salida de audio `null`, escuchando en un puerto libre elegido al
+    /// azar. Requiere el binario `mpd` en el `PATH` — por eso todo lo que
+    /// lo usa está `#[ignore]`, igual que los tests de `transcode::ffmpeg`
+    /// que requieren el `ffmpeg` real del sistema.
+    fn spawn_test_mpd() -> (std::process::Child, u16, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("music")).unwrap();
+        std::fs::create_dir_all(dir.path().join("playlists")).unwrap();
+
+        // Reservar el puerto con un bind propio y soltarlo enseguida: hay
+        // una ventana de carrera teórica, pero es el mismo truco estándar
+        // para "dame un puerto libre" en tests, y de sobra suficiente acá.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+
+        let config_path = dir.path().join("mpd.conf");
+        std::fs::write(
+            &config_path,
+            format!(
+                "music_directory \"{}\"\n\
+                 playlist_directory \"{}\"\n\
+                 db_file \"{}\"\n\
+                 log_file \"{}\"\n\
+                 pid_file \"{}\"\n\
+                 state_file \"{}\"\n\
+                 port \"{port}\"\n\
+                 bind_to_address \"127.0.0.1\"\n\
+                 audio_output {{\n    type \"null\"\n    name \"null\"\n}}\n",
+                dir.path().join("music").display(),
+                dir.path().join("playlists").display(),
+                dir.path().join("mpd.db").display(),
+                dir.path().join("mpd.log").display(),
+                dir.path().join("mpd.pid").display(),
+                dir.path().join("mpd.state").display(),
+            ),
+        )
+        .unwrap();
+
+        let child = std::process::Command::new("mpd")
+            .arg("--no-daemon")
+            .arg(&config_path)
+            .spawn()
+            .expect("se necesita el binario `mpd` en el PATH para este test");
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+                break;
+            }
+            if Instant::now() >= deadline {
+                panic!("mpd no levantó a tiempo");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+
+        (child, port, dir)
+    }
+
+    #[test]
+    #[ignore]
+    fn connects_and_reads_an_empty_status_from_a_real_mpd_server() {
+        let (mut child, port, _dir) = spawn_test_mpd();
+
+        let config = MpdConnectionConfig {
+            host: "127.0.0.1".to_string(),
+            port,
+            password: None,
+        };
+        let mut reader = connect_and_handshake(&config).unwrap();
+        let (status, current_song) = fetch_status_and_song(&mut reader).unwrap();
+        assert_eq!(status.state, protocol::MpdPlayState::Stop);
+        assert!(current_song.is_none());
+        assert!(fetch_queue(&mut reader).unwrap().is_empty());
+
+        let _ = child.kill();
+    }
+
+    #[test]
+    #[ignore]
+    fn adding_and_playing_a_real_track_is_reflected_in_status_and_queue() {
+        let (mut child, port, dir) = spawn_test_mpd();
+
+        // Un WAV mínimo (silencio) alcanza: MPD solo necesita poder
+        // demuxearlo para reportar duración/formato, no hace falta que
+        // suene contenido real bajo una salida `null`.
+        let track_path = dir.path().join("music").join("silence.wav");
+        crate::test_support::write_test_wav(&track_path, 44_100, 44_100 * 2);
+
+        let config = MpdConnectionConfig {
+            host: "127.0.0.1".to_string(),
+            port,
+            password: None,
+        };
+        let mut reader = connect_and_handshake(&config).unwrap();
+        send_and_read(&mut reader, "update").unwrap();
+
+        // `update` es asíncrono del lado de MPD: reintenta `search` hasta
+        // que el archivo aparezca indexado, en vez de un sleep fijo frágil.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let body = send_and_read(&mut reader, "listall").unwrap();
+            if !protocol::parse_song_list(&body).is_empty() {
+                break;
+            }
+            if Instant::now() >= deadline {
+                panic!("mpd no terminó de indexar la pista de prueba a tiempo");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+
+        send_and_read(&mut reader, "add \"silence.wav\"").unwrap();
+        send_and_read(&mut reader, "play").unwrap();
+
+        let (status, current_song) = fetch_status_and_song(&mut reader).unwrap();
+        assert_eq!(status.state, protocol::MpdPlayState::Play);
+        assert_eq!(status.song_id, Some(1));
+        assert_eq!(current_song.unwrap().file, "silence.wav");
+
+        let queue = fetch_queue(&mut reader).unwrap();
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].file, "silence.wav");
+
+        let _ = child.kill();
+    }
+
+    #[test]
+    #[ignore]
+    fn a_password_sent_to_a_server_without_auth_configured_is_reported_as_auth_failed() {
+        let (mut child, port, _dir) = spawn_test_mpd();
+
+        let config = MpdConnectionConfig {
+            host: "127.0.0.1".to_string(),
+            port,
+            password: Some("cualquier-cosa".to_string()),
+        };
+        // El servidor de prueba no tiene ninguna contraseña configurada, así
+        // que cualquier valor que se mande con `password` es "incorrecto"
+        // — MPD real responde `ACK [3@0] {password} incorrect password`
+        // (confirmado a mano contra un servidor real), que es exactamente
+        // el caso que `parse_response_terminator` mapea a `AuthFailed`.
+        let err = connect_and_handshake(&config).unwrap_err();
+        assert!(matches!(err, MpdError::AuthFailed));
+
+        let _ = child.kill();
     }
 }
