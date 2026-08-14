@@ -3,6 +3,7 @@ pub mod commands;
 pub mod db;
 pub mod error;
 pub mod importer;
+pub mod mpd;
 pub mod path_router;
 pub mod state;
 pub mod sync;

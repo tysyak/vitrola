@@ -251,6 +251,35 @@ impl ErrorCode for TaggingError {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum MpdError {
+    #[error("error de E/S al hablar con el servidor MPD: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("no se pudo conectar al servidor MPD (conexión rechazada)")]
+    ConnectionRefused,
+    #[error("no hay una conexión activa con MPD")]
+    NotConnected,
+    #[error("respuesta inesperada del servidor MPD: {0}")]
+    Protocol(String),
+    #[error("contraseña incorrecta para el servidor MPD")]
+    AuthFailed,
+    #[error("el servidor MPD tardó demasiado en responder")]
+    Timeout,
+}
+
+impl ErrorCode for MpdError {
+    fn code(&self) -> &'static str {
+        match self {
+            MpdError::Io(_) => "ERR_MPD_IO",
+            MpdError::ConnectionRefused => "ERR_MPD_CONNECTION_REFUSED",
+            MpdError::NotConnected => "ERR_MPD_NOT_CONNECTED",
+            MpdError::Protocol(_) => "ERR_MPD_PROTOCOL",
+            MpdError::AuthFailed => "ERR_MPD_AUTH_FAILED",
+            MpdError::Timeout => "ERR_MPD_TIMEOUT",
+        }
+    }
+}
+
 /// Error unificado que cruza el IPC de Tauri como `Result<T, AppError>`.
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -274,6 +303,8 @@ pub enum AppError {
     Youtube(#[from] YoutubeError),
     #[error(transparent)]
     Playlist(#[from] PlaylistError),
+    #[error(transparent)]
+    Mpd(#[from] MpdError),
 }
 
 impl ErrorCode for AppError {
@@ -289,6 +320,7 @@ impl ErrorCode for AppError {
             AppError::Tagging(e) => e.code(),
             AppError::Youtube(e) => e.code(),
             AppError::Playlist(e) => e.code(),
+            AppError::Mpd(e) => e.code(),
         }
     }
 }
@@ -356,6 +388,7 @@ mod tests {
             "ERR_YOUTUBE_VIDEO_UNAVAILABLE"
         );
         assert_eq!(AppError::from(YoutubeError::Timeout).code(), "ERR_YOUTUBE_TIMEOUT");
+        assert_eq!(AppError::from(MpdError::AuthFailed).code(), "ERR_MPD_AUTH_FAILED");
     }
 
     #[test]
