@@ -172,3 +172,44 @@ export interface PlaylistItemTrack {
   item_id: number
   track: Track
 }
+
+/**
+ * Panel de control de un servidor MPD externo (ver `src-tauri/src/mpd/`):
+ * catálogo/cola completamente aparte del `Track`/reproductor propios de
+ * Vitrola, nunca se mezclan entre sí.
+ */
+export type MpdConnectionState = 'Disconnected' | 'Connecting' | 'Connected'
+export type MpdPlayState = 'Play' | 'Pause' | 'Stop'
+
+export interface MpdStatus {
+  state: MpdPlayState
+  volume: number | null
+  repeat: boolean
+  random: boolean
+  single: boolean
+  consume: boolean
+  playlist_length: number
+  song_id: number | null
+  elapsed: number | null
+  duration: number | null
+  bitrate: number | null
+}
+
+/** `id`/`pos` son ausentes en resultados crudos de búsqueda, presentes en la cola. */
+export interface MpdSong {
+  id: number | null
+  pos: number | null
+  file: string
+  title: string | null
+  artist: string | null
+  album: string | null
+  duration: number | null
+  track: string | null
+}
+
+/** La contraseña real nunca cruza el IPC — solo si hay una guardada. */
+export interface MpdConfig {
+  host: string | null
+  port: number | null
+  has_password: boolean
+}

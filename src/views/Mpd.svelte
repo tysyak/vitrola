@@ -1,0 +1,489 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { _ } from 'svelte-i18n'
+  import { getMpdConfig } from '../lib/api/mpd'
+  import Icon from '../lib/components/Icon.svelte'
+  import { errorKeyFrom } from '../lib/errorMap'
+  import {
+    addToQueue,
+    clearQueue,
+    disconnect,
+    mpdConnectionState,
+    mpdCurrentSong,
+    mpdQueue,
+    mpdStatus,
+    next,
+    playId,
+    previous,
+    refreshAll,
+    removeFromQueue,
+    saveConfig,
+    search,
+    seek,
+    setVolume,
+    stop,
+    toggleRandom,
+    toggleRepeat,
+    togglePause,
+  } from '../lib/stores/mpd'
+  import type { MpdSong } from '../lib/types'
+
+  let host = ''
+  let port = 6600
+  let password = ''
+  let hasStoredPassword = false
+  let errorKey: string | null = null
+  let saving = false
+
+  let searchQuery = ''
+  let searchResults: MpdSong[] = []
+  let searching = false
+
+  function formatDuration(seconds: number | null): string {
+    if (seconds === null) return '—'
+    const m = Math.floor(seconds / 60)
+    const s = Math.floor(seconds % 60)
+    return `${m}:${s.toString().padStart(2, '0')}`
+  }
+
+  function songLabel(song: MpdSong): string {
+    return song.title ?? song.file
+  }
+
+  async function guarded(action: () => Promise<void>) {
+    errorKey = null
+    try {
+      await action()
+    } catch (err) {
+      errorKey = errorKeyFrom(err)
+    }
+  }
+
+  async function loadConfig() {
+    const config = await getMpdConfig()
+    host = config.host ?? ''
+    port = config.port ?? 6600
+    hasStoredPassword = config.has_password
+  }
+
+  async function handleSave() {
+    saving = true
+    await guarded(async () => {
+      await saveConfig(host, port, password === '' ? null : password)
+      password = ''
+      await loadConfig()
+    })
+    saving = false
+  }
+
+  function handleDisconnect() {
+    void guarded(async () => {
+      await disconnect()
+      await loadConfig()
+    })
+  }
+
+  function handleSearch() {
+    if (!searchQuery.trim()) return
+    searching = true
+    void guarded(async () => {
+      searchResults = await search(searchQuery)
+    }).finally(() => {
+      searching = false
+    })
+  }
+
+  function handleAddToQueue(song: MpdSong) {
+    void guarded(() => addToQueue(song.file))
+  }
+
+  function handleClearQueue() {
+    if (!confirm($_('mpd.queue.clear_confirm'))) return
+    void guarded(() => clearQueue())
+  }
+
+  function handleSeekInput(event: Event) {
+    const value = Number((event.currentTarget as HTMLInputElement).value)
+    void guarded(() => seek(value))
+  }
+
+  function handleVolumeInput(event: Event) {
+    const value = Number((event.currentTarget as HTMLInputElement).value)
+    void guarded(() => setVolume(value))
+  }
+
+  onMount(() => {
+    void loadConfig()
+    void refreshAll()
+  })
+
+  $: isConnected = $mpdConnectionState === 'Connected'
+  $: currentSongId = $mpdStatus?.song_id ?? null
+</script>
+
+<section>
+  <h2>{$_('mpd.title')}</h2>
+
+  {#if errorKey}
+    <p class="error">{$_(errorKey)}</p>
+  {/if}
+
+  <fieldset class="connection-fieldset">
+    <legend>{$_('mpd.connection.title')}</legend>
+    <div class="status-row">
+      <span
+        class="status-dot"
+        class:connected={isConnected}
+        class:connecting={$mpdConnectionState === 'Connecting'}
+      ></span>
+      <span>
+        {#if isConnected}
+          {$_('mpd.status.connected')}
+        {:else if $mpdConnectionState === 'Connecting'}
+          {$_('mpd.status.connecting')}
+        {:else}
+          {$_('mpd.status.disconnected')}
+        {/if}
+      </span>
+    </div>
+    <label>
+      {$_('mpd.connection.host_label')}
+      <input type="text" bind:value={host} placeholder="localhost" />
+    </label>
+    <label>
+      {$_('mpd.connection.port_label')}
+      <input type="number" bind:value={port} min="1" max="65535" />
+    </label>
+    <label>
+      {$_('mpd.connection.password_label')}
+      <input
+        type="password"
+        bind:value={password}
+        placeholder={hasStoredPassword ? $_('mpd.connection.password_placeholder') : ''}
+      />
+    </label>
+    <div class="connection-actions">
+      <button on:click={handleSave} disabled={saving || !host}>{$_('mpd.connection.save_button')}</button>
+      <button on:click={handleDisconnect}>{$_('mpd.connection.disconnect_button')}</button>
+    </div>
+  </fieldset>
+
+  {#if isConnected}
+    <fieldset class="transport-fieldset">
+      <legend>{$_('mpd.title')}</legend>
+      <p class="now-playing">
+        {#if $mpdCurrentSong}
+          {songLabel($mpdCurrentSong)}{#if $mpdCurrentSong.artist} — {$mpdCurrentSong.artist}{/if}
+        {:else}
+          {$_('player.nothing_playing')}
+        {/if}
+      </p>
+
+      <div class="transport-row">
+        <button class="icon-button" on:click={() => guarded(previous)} title={$_('player.previous')}>
+          <Icon name="previous" />
+        </button>
+        <button class="icon-button" on:click={() => guarded(togglePause)} title={$_('player.play')}>
+          <Icon name={$mpdStatus?.state === 'Play' ? 'pause' : 'play'} />
+        </button>
+        <button class="icon-button" on:click={() => guarded(stop)} title={$_('player.stop')}>
+          <Icon name="stop" />
+        </button>
+        <button class="icon-button" on:click={() => guarded(next)} title={$_('player.next')}>
+          <Icon name="next" />
+        </button>
+        <button
+          class="toggle-button"
+          class:active={$mpdStatus?.random}
+          on:click={() => guarded(toggleRandom)}
+        >
+          {$_('mpd.random')}
+        </button>
+        <button
+          class="toggle-button"
+          class:active={$mpdStatus?.repeat}
+          on:click={() => guarded(toggleRepeat)}
+        >
+          {$_('mpd.repeat')}
+        </button>
+      </div>
+
+      <label class="range-row">
+        {$_('player.volume')}
+        <input
+          type="range"
+          min="0"
+          max="100"
+          value={$mpdStatus?.volume ?? 0}
+          on:change={handleVolumeInput}
+        />
+      </label>
+
+      {#if $mpdStatus?.duration}
+        <label class="range-row">
+          {formatDuration($mpdStatus.elapsed ?? 0)} / {formatDuration($mpdStatus.duration)}
+          <input
+            type="range"
+            min="0"
+            max={$mpdStatus.duration}
+            value={$mpdStatus.elapsed ?? 0}
+            on:change={handleSeekInput}
+          />
+        </label>
+      {/if}
+    </fieldset>
+
+    <section class="queue-section">
+      <header>
+        <h3>{$_('player.queue')} ({$mpdQueue.length})</h3>
+        {#if $mpdQueue.length > 0}
+          <button on:click={handleClearQueue}>{$_('mpd.queue.clear')}</button>
+        {/if}
+      </header>
+      {#if $mpdQueue.length === 0}
+        <p class="empty">{$_('mpd.queue.empty')}</p>
+      {:else}
+        <ul>
+          {#each $mpdQueue as song (song.id ?? song.file)}
+            <li class:active={song.id !== null && song.id === currentSongId}>
+              <button
+                class="track-button"
+                on:click={() => song.id !== null && guarded(() => playId(song.id ?? 0))}
+              >
+                {songLabel(song)}{#if song.artist} — {song.artist}{/if}
+              </button>
+              <span class="format">{formatDuration(song.duration)}</span>
+              <button
+                class="remove-button"
+                on:click={() => song.id !== null && guarded(() => removeFromQueue(song.id ?? 0))}
+                title={$_('mpd.queue.remove')}
+              >
+                ×
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+
+    <section class="search-section">
+      <h3>{$_('mpd.search.title')}</h3>
+      <div class="search-row">
+        <input
+          type="text"
+          bind:value={searchQuery}
+          placeholder={$_('mpd.search.placeholder')}
+          on:keydown={(e) => e.key === 'Enter' && handleSearch()}
+        />
+        <button on:click={handleSearch} disabled={searching}>{$_('mpd.search.button')}</button>
+      </div>
+      {#if searchResults.length === 0}
+        <p class="empty">{$_('mpd.search.empty')}</p>
+      {:else}
+        <ul>
+          {#each searchResults as song (song.file)}
+            <li>
+              <span class="track-button">{songLabel(song)}{#if song.artist} — {song.artist}{/if}</span>
+              <span class="format">{formatDuration(song.duration)}</span>
+              <button
+                class="remove-button add-button"
+                on:click={() => handleAddToQueue(song)}
+                title={$_('mpd.search.add_to_queue')}
+              >
+                +
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  {/if}
+</section>
+
+<style>
+  section {
+    padding: 1.5rem;
+    width: 100%;
+    max-width: 640px;
+  }
+  fieldset {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 1rem;
+    padding: 0.8rem 1rem;
+  }
+  label {
+    display: block;
+    margin-bottom: 0.6rem;
+    font-size: 0.9em;
+  }
+  input[type='text'],
+  input[type='number'],
+  input[type='password'] {
+    display: block;
+    width: 100%;
+    margin-top: 0.2rem;
+    padding: 0.35rem 0.5rem;
+    box-sizing: border-box;
+  }
+  .status-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.8rem;
+    font-size: 0.9em;
+  }
+  .status-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #e5484d;
+    flex-shrink: 0;
+  }
+  .status-dot.connecting {
+    background: #e5a244;
+  }
+  .status-dot.connected {
+    background: #2fb344;
+  }
+  .connection-actions {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.4rem;
+  }
+  .now-playing {
+    margin: 0 0 0.6rem;
+    font-weight: 600;
+  }
+  .transport-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.8rem;
+  }
+  .icon-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: none;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .icon-button:hover {
+    background: var(--hover-bg);
+    color: var(--accent);
+  }
+  .toggle-button {
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: none;
+    color: var(--text);
+    cursor: pointer;
+    font-size: 0.85em;
+  }
+  .toggle-button.active {
+    background: var(--accent-bg);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .range-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.8em;
+    white-space: nowrap;
+  }
+  .range-row input {
+    flex-grow: 1;
+    margin-top: 0;
+  }
+  .queue-section,
+  .search-section {
+    padding: 0;
+    max-width: none;
+  }
+  .queue-section header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.6rem;
+  }
+  .search-section h3 {
+    margin-bottom: 0.6rem;
+  }
+  .search-row {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 0.6rem;
+  }
+  .search-row input {
+    flex-grow: 1;
+  }
+  ul {
+    list-style: none;
+    margin: 0 0 1rem;
+    padding: 0;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    border-radius: 6px;
+    padding: 0.4rem 0.6rem;
+    border-bottom: 1px solid var(--border);
+  }
+  li.active {
+    background: var(--accent-bg);
+  }
+  li.active .track-button {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .track-button {
+    flex-grow: 1;
+    text-align: left;
+    background: none;
+    border: none;
+    padding: 0.2rem;
+    color: var(--text);
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .format {
+    opacity: 0.6;
+    font-size: 0.8em;
+    flex-shrink: 0;
+  }
+  .remove-button {
+    background: none;
+    border: none;
+    color: var(--text);
+    opacity: 0.6;
+    cursor: pointer;
+    padding: 0.2rem 0.5rem;
+    font-size: 1.2em;
+    line-height: 1;
+  }
+  .remove-button:hover {
+    opacity: 1;
+    color: #e5484d;
+  }
+  .remove-button.add-button:hover {
+    color: var(--accent);
+  }
+  .empty {
+    opacity: 0.7;
+  }
+  .error {
+    color: #e5484d;
+  }
+</style>
