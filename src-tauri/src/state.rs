@@ -5,6 +5,7 @@ use tokio::sync::Notify;
 
 use crate::audio::AudioPlayer;
 use crate::error::TaggingError;
+use crate::mpd::MpdClient;
 use crate::path_router::AppConfig;
 use crate::tagging::{CoverArtArchiveClient, MusicBrainzClient};
 
@@ -14,6 +15,7 @@ pub struct AppState {
     db: Mutex<Connection>,
     config: RwLock<AppConfig>,
     pub audio: AudioPlayer,
+    pub mpd: MpdClient,
     pub musicbrainz: MusicBrainzClient,
     pub cover_art_archive: CoverArtArchiveClient,
     /// Señal para cancelar un análisis de YouTube en curso (module
@@ -23,11 +25,12 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(db: Connection, config: AppConfig) -> Result<Self, TaggingError> {
+    pub fn new(db: Connection, config: AppConfig, app_handle: tauri::AppHandle) -> Result<Self, TaggingError> {
         Ok(Self {
             db: Mutex::new(db),
             config: RwLock::new(config),
             audio: AudioPlayer::spawn(),
+            mpd: MpdClient::spawn(app_handle),
             musicbrainz: MusicBrainzClient::new()?,
             cover_art_archive: CoverArtArchiveClient::new()?,
             youtube_probe_cancel: Mutex::new(None),

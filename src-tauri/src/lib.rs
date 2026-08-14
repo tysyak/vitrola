@@ -40,7 +40,7 @@ pub fn run() {
       let config_path = app.path().app_config_dir()?.join("config.toml");
       let config = AppConfig::load_or_create(&config_path)?;
 
-      app.manage(AppState::new(conn, config)?);
+      app.manage(AppState::new(conn, config, app.handle().clone())?);
 
       // Restaura el volumen guardado en la sesión anterior (module 11:
       // `app_settings` es donde se persisten preferencias de usuario
@@ -59,6 +59,19 @@ pub fn run() {
       // default del sistema sola, así que no hace falta validarlo aquí.
       if let Some(device_id) = db::queries::get_setting(&state.db(), "output_device")? {
         state.audio.set_output_device(Some(device_id));
+      }
+
+      // Restaura la conexión MPD configurada en la sesión anterior (module
+      // MPD: `app_settings` guarda host/puerto/contraseña; si no hay
+      // `mpd_host` todavía, `MpdClient::spawn` ya arrancó en estado
+      // Disconnected y se queda así hasta que el usuario configure algo
+      // desde la vista).
+      if let Some(host) = db::queries::get_setting(&state.db(), "mpd_host")? {
+        let port = db::queries::get_setting(&state.db(), "mpd_port")?
+          .and_then(|p| p.parse::<u16>().ok())
+          .unwrap_or(6600);
+        let password = db::queries::get_setting(&state.db(), "mpd_password")?;
+        state.mpd.set_connection(host, port, password);
       }
 
       // Servicio MPRIS (D-Bus): expone lo que está sonando al widget de
