@@ -1,0 +1,35 @@
+# Empaquetado reproducible para AppImage (módulo 7): produce un
+# .AppImage con `cargo tauri build` dentro de un contenedor Podman aislado.
+# Misma base que packaging/debian/Containerfile (Ubuntu 22.04): cuanto más
+# vieja la glibc del sistema donde se compila, más compatible hacia adelante
+# es el AppImage resultante en distros ajenas.
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        curl ca-certificates build-essential pkg-config \
+        libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
+        libssl-dev libmtp-dev libasound2-dev librsvg2-dev \
+        file \
+        ffmpeg \
+    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
+    # El `nodejs`/`npm` de los repos de Ubuntu 22.04 es Node 12 (legacy):
+    # muy viejo para Vite/Svelte 5/@tauri-apps/cli, que piden Node >= 18.
+    # NodeSource trae una versión LTS moderna.
+    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+ENV PATH="/root/.cargo/bin:${PATH}"
+
+WORKDIR /build
+COPY . .
+
+RUN npm ci && npm run tauri build -- --bundles appimage
+
+# El .AppImage queda en src-tauri/target/release/bundle/appimage/ dentro de
+# la imagen; `podman run -v host:/output` + este CMD lo copian afuera al
+# arrancar el contenedor (build.sh). Un bind-mount directo sobre esa ruta la
+# taparía antes de que existiera nada que copiar.
+CMD ["bash", "-c", "cp /build/src-tauri/target/release/bundle/appimage/*.AppImage /output/"]

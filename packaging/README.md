@@ -1,8 +1,8 @@
 # Empaquetado reproducible (módulo 7)
 
-Genera los tres instalables de Vitrola (`.deb`, `.rpm`, `.pkg.tar.zst`) dentro
-de contenedores aislados, sin tocar herramientas del sistema del
-desarrollador. No forma parte del loop de desarrollo normal
+Genera los instalables de Vitrola (`.deb`, `.rpm`, `.pkg.tar.zst` y, aparte,
+`.AppImage`) dentro de contenedores aislados, sin tocar herramientas del
+sistema del desarrollador. No forma parte del loop de desarrollo normal
 (`npm run tauri dev`): es responsabilidad de quien corte una release.
 
 Funciona con **Podman** (el motor recomendado en este proyecto) o con
@@ -24,11 +24,15 @@ Funciona con **Podman** (el motor recomendado en este proyecto) o con
 ## Uso rápido (el script)
 
 ```bash
-./packaging/build.sh arch      # solo el paquete de Arch
-./packaging/build.sh debian    # solo el .deb
-./packaging/build.sh fedora    # solo el .rpm
-./packaging/build.sh all       # los tres (por defecto si no pasas target)
+./packaging/build.sh arch       # solo el paquete de Arch
+./packaging/build.sh debian     # solo el .deb
+./packaging/build.sh fedora     # solo el .rpm
+./packaging/build.sh appimage   # solo el .AppImage (no entra en "all")
+./packaging/build.sh all        # arch + debian + fedora (por defecto si no pasas target)
 ```
+
+`appimage` queda fuera de `all` a propósito: es un target aparte que se pide
+explícitamente cuando hace falta.
 
 El script:
 
@@ -43,9 +47,10 @@ Resultado final:
 
 ```
 dist/
-├── arch/    vitrola-0.1.0-1-x86_64.pkg.tar.zst (+ vitrola-debug-...)
-├── debian/  vitrola_0.1.0_amd64.deb
-└── fedora/  vitrola-0.1.0-1.x86_64.rpm
+├── arch/      vitrola-0.1.0-1-x86_64.pkg.tar.zst (+ vitrola-debug-...)
+├── debian/    vitrola_0.1.0_amd64.deb
+├── fedora/    vitrola-0.1.0-1.x86_64.rpm
+└── appimage/  vitrola_0.1.0_amd64.AppImage
 ```
 
 ### Forzar el motor de contenedores
@@ -120,11 +125,17 @@ Diferencias a tener en cuenta con Docker:
 
 ## Qué hace cada `Containerfile`
 
-| Distro  | Base                  | Paquete generado      | Cómo compila                                  |
-|---------|-----------------------|------------------------|------------------------------------------------|
-| Debian  | `ubuntu:22.04`        | `.deb`                 | `npm run tauri build -- --bundles deb`         |
-| Fedora  | `fedora:latest`       | `.rpm`                 | `npm run tauri build -- --bundles rpm`         |
-| Arch    | `archlinux:base-devel`| `.pkg.tar.zst`         | `makepkg -s` (usa `packaging/arch/PKGBUILD`)   |
+| Distro   | Base                   | Paquete generado | Cómo compila                                 |
+|----------|------------------------|------------------|-----------------------------------------------|
+| Debian   | `ubuntu:22.04`         | `.deb`           | `npm run tauri build -- --bundles deb`         |
+| Fedora   | `fedora:latest`        | `.rpm`           | `npm run tauri build -- --bundles rpm`         |
+| Arch     | `archlinux:base-devel` | `.pkg.tar.zst`   | `makepkg -s` (usa `packaging/arch/PKGBUILD`)   |
+| AppImage | `ubuntu:22.04`         | `.AppImage`      | `npm run tauri build -- --bundles appimage`    |
+
+`AppImage` usa la misma base que Debian (Ubuntu 22.04) por la misma razón:
+cuanto más vieja la glibc del sistema de build, más compatible es el
+resultado hacia adelante en distros ajenas — que es justamente el punto de
+un AppImage (correr en cualquier lado sin instalar nada).
 
 Todos comparten el mismo mecanismo de salida: el paquete queda dentro de
 la imagen al terminar el `build`, y el `CMD` (que corre al hacer `run`)

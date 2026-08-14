@@ -44,17 +44,25 @@ build_fedora() {
   "$ENGINE" run --rm -v "$REPO_ROOT/dist/fedora:/output:Z" vitrola-build-fedora
 }
 
+build_appimage() {
+  echo "==> Construyendo AppImage (.AppImage) [$ENGINE]"
+  "$ENGINE" build -f packaging/appimage/Containerfile -t vitrola-build-appimage .
+  mkdir -p dist/appimage
+  "$ENGINE" run --rm -v "$REPO_ROOT/dist/appimage:/output:Z" vitrola-build-appimage
+}
+
 case "$target" in
   arch) build_arch ;;
   debian) build_debian ;;
   fedora) build_fedora ;;
+  appimage) build_appimage ;;
   all)
     build_arch
     build_debian
     build_fedora
     ;;
   *)
-    echo "uso: $0 [arch|debian|fedora|all]" >&2
+    echo "uso: $0 [arch|debian|fedora|appimage|all]" >&2
     exit 1
     ;;
 esac
