@@ -29,8 +29,18 @@ build() {
 package() {
   cd "$startdir/../.."
   install -Dm755 "src-tauri/target/release/vitrola" "$pkgdir/usr/bin/vitrola"
+  install -Dm644 "src-tauri/icons/32x32.png" \
+    "$pkgdir/usr/share/icons/hicolor/32x32/apps/vitrola.png"
+  install -Dm644 "src-tauri/icons/64x64.png" \
+    "$pkgdir/usr/share/icons/hicolor/64x64/apps/vitrola.png"
   install -Dm644 "src-tauri/icons/128x128.png" \
     "$pkgdir/usr/share/icons/hicolor/128x128/apps/vitrola.png"
+  install -Dm644 "src-tauri/icons/128x128@2x.png" \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/vitrola.png"
+  install -Dm644 "src-tauri/icons/icon.png" \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/vitrola.png"
+  install -Dm644 "public/favicon.svg" \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/vitrola.svg"
   install -Dm644 "packaging/arch/vitrola.desktop" \
     "$pkgdir/usr/share/applications/vitrola.desktop"
 }
