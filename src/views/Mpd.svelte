@@ -4,6 +4,7 @@
   import { getMpdConfig } from '../lib/api/mpd'
   import Icon from '../lib/components/Icon.svelte'
   import MpdArt from '../lib/components/MpdArt.svelte'
+  import MpdSongRow from '../lib/components/MpdSongRow.svelte'
   import { errorKeyFrom } from '../lib/errorMap'
   import {
     addToQueue,
@@ -247,23 +248,13 @@
       {:else}
         <ul>
           {#each $mpdQueue as song (song.id ?? song.file)}
-            <li class:active={song.id !== null && song.id === currentSongId}>
-              <MpdArt uri={song.file} size={32} />
-              <button
-                class="track-button"
-                on:click={() => song.id !== null && guarded(() => playId(song.id ?? 0))}
-              >
-                {songLabel(song)}{#if song.artist} — {song.artist}{/if}
-              </button>
-              <span class="format">{formatDuration(song.duration)}</span>
-              <button
-                class="remove-button"
-                on:click={() => song.id !== null && guarded(() => removeFromQueue(song.id ?? 0))}
-                title={$_('mpd.queue.remove')}
-              >
-                ×
-              </button>
-            </li>
+            <MpdSongRow
+              {song}
+              active={song.id !== null && song.id === currentSongId}
+              onPlay={song.id !== null ? () => guarded(() => playId(song.id ?? 0)) : null}
+              onRemove={song.id !== null ? () => guarded(() => removeFromQueue(song.id ?? 0)) : null}
+              removeTitle={$_('mpd.queue.remove')}
+            />
           {/each}
         </ul>
       {/if}
@@ -285,18 +276,7 @@
       {:else}
         <ul>
           {#each searchResults as song (song.file)}
-            <li>
-              <MpdArt uri={song.file} size={32} />
-              <span class="track-button">{songLabel(song)}{#if song.artist} — {song.artist}{/if}</span>
-              <span class="format">{formatDuration(song.duration)}</span>
-              <button
-                class="remove-button add-button"
-                on:click={() => handleAddToQueue(song)}
-                title={$_('mpd.search.add_to_queue')}
-              >
-                +
-              </button>
-            </li>
+            <MpdSongRow {song} onAdd={() => handleAddToQueue(song)} addTitle={$_('mpd.search.add_to_queue')} />
           {/each}
         </ul>
       {/if}
@@ -437,55 +417,6 @@
     list-style: none;
     margin: 0 0 1rem;
     padding: 0;
-  }
-  li {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    border-radius: 6px;
-    padding: 0.4rem 0.6rem;
-    border-bottom: 1px solid var(--border);
-  }
-  li.active {
-    background: var(--accent-bg);
-  }
-  li.active .track-button {
-    color: var(--accent);
-    font-weight: 600;
-  }
-  .track-button {
-    flex-grow: 1;
-    text-align: left;
-    background: none;
-    border: none;
-    padding: 0.2rem;
-    color: var(--text);
-    cursor: pointer;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .format {
-    opacity: 0.6;
-    font-size: 0.8em;
-    flex-shrink: 0;
-  }
-  .remove-button {
-    background: none;
-    border: none;
-    color: var(--text);
-    opacity: 0.6;
-    cursor: pointer;
-    padding: 0.2rem 0.5rem;
-    font-size: 1.2em;
-    line-height: 1;
-  }
-  .remove-button:hover {
-    opacity: 1;
-    color: #e5484d;
-  }
-  .remove-button.add-button:hover {
-    color: var(--accent);
   }
   .empty {
     opacity: 0.7;
