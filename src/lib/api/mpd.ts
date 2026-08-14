@@ -2,6 +2,8 @@ import { invoke } from '@tauri-apps/api/core'
 import type { MpdAlbumSummary, MpdArtistSummary, MpdConfig, MpdConnectionState, MpdSong, MpdStatus } from '../types'
 
 export const getMpdConfig = () => invoke<MpdConfig>('get_mpd_config')
+/** Conecta con la config guardada (si hay) la primera vez que se entra a esta sección. Idempotente. */
+export const ensureMpdConnected = () => invoke<void>('ensure_mpd_connected')
 /** `password: null` no toca la guardada; `''` la borra; cualquier otro valor la reemplaza. */
 export const setMpdConfig = (host: string, port: number, password: string | null) =>
   invoke<void>('set_mpd_config', { host, port, password })

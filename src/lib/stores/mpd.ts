@@ -41,8 +41,15 @@ listen<{ status: MpdStatus; current_song: MpdSong | null }>('vitrola://mpd-statu
   mpdCurrentSong.set(event.payload.current_song)
 }).catch(() => {})
 
-listen<MpdSong[]>('vitrola://mpd-queue', (event) => {
-  mpdQueue.set(event.payload)
+// Sin payload a propósito (ver `mpd::client::publish_full_snapshot`): es
+// solo el aviso de "cambió", la cola real se pide aparte con
+// `getMpdQueue()` — una cola de miles de canciones viajando entera como
+// payload de este evento (que Tauri termina inyectando como script en el
+// WebView) alcanzaba para trabarlo por completo.
+listen('vitrola://mpd-queue', () => {
+  getMpdQueue()
+    .then((queue) => mpdQueue.set(queue))
+    .catch(() => {})
 }).catch(() => {})
 
 /**

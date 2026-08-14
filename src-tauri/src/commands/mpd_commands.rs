@@ -16,6 +16,27 @@ pub struct MpdConfigView {
     pub has_password: bool,
 }
 
+/// Conecta con la config guardada la primera vez que el usuario entra a la
+/// sección MPD (ver `Mpd.svelte::onMount`) — deliberadamente no se hace al
+/// arrancar toda la app: conectar y emitir el primer `status`/cola tan
+/// cerca del arranque competía con Tauri terminando de crear la ventana.
+/// Idempotente: si ya hay una config activa en `MpdClient` (venga de acá o
+/// de un `set_mpd_config` explícito), no hace nada.
+#[tauri::command]
+pub fn ensure_mpd_connected(state: State<AppState>) -> Result<(), AppError> {
+    if state.mpd.connection_config().is_some() {
+        return Ok(());
+    }
+    if let Some(host) = queries::get_setting(&state.db(), "mpd_host")? {
+        let port = queries::get_setting(&state.db(), "mpd_port")?
+            .and_then(|p| p.parse::<u16>().ok())
+            .unwrap_or(6600);
+        let password = queries::get_setting(&state.db(), "mpd_password")?;
+        state.mpd.set_connection(host, port, password);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn get_mpd_config(state: State<AppState>) -> Result<MpdConfigView, AppError> {
     let host = queries::get_setting(&state.db(), "mpd_host")?;
@@ -164,6 +185,10 @@ pub async fn get_mpd_art(state: State<'_, AppState>, uri: String) -> Result<Opti
     let Some(config) = state.mpd.connection_config() else {
         return Ok(None);
     };
+    // Limita cuántas conexiones de carátula se abren a la vez (ver el
+    // doc-comment de `AppState::mpd_art_semaphore`) — una cola con miles
+    // de canciones reales monta esa misma cantidad de `MpdArt` de golpe.
+    let _permit = state.mpd_art_semaphore.clone().acquire_owned().await.ok();
     let result = tokio::task::spawn_blocking(move || crate::mpd::art::fetch_and_cache(&config, &uri))
         .await
         .map_err(|_| crate::error::MpdError::Io(std::io::Error::other("tarea de carátula cancelada")))?;

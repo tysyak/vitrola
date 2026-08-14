@@ -1,7 +1,7 @@
 <script lang="ts">
   import { convertFileSrc } from '@tauri-apps/api/core'
   import { onMount } from 'svelte'
-  import { getMpdArt } from '../api/mpd'
+  import { resolveMpdArt } from '../mpdArtCache'
 
   /** URI de MPD (relativo a su `music_directory`), no un path local. */
   export let uri: string
@@ -11,7 +11,7 @@
   let loaded = false
 
   onMount(async () => {
-    path = await getMpdArt(uri).catch(() => null)
+    path = await resolveMpdArt(uri)
     loaded = true
   })
 </script>

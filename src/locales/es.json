@@ -204,7 +204,9 @@
       "empty": "La cola de MPD está vacía",
       "remove": "Quitar",
       "clear": "Vaciar cola",
-      "clear_confirm": "¿Vaciar toda la cola de MPD?"
+      "clear_confirm": "¿Vaciar toda la cola de MPD?",
+      "showing_window": "Mostrando {shown} de {total} canciones (cerca de la que suena)",
+      "show_all": "Mostrar toda la cola"
     },
     "search": {
       "title": "Buscar en MPD",

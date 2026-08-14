@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use rusqlite::Connection;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, Semaphore};
 
 use crate::audio::AudioPlayer;
 use crate::error::TaggingError;
@@ -16,6 +16,16 @@ pub struct AppState {
     config: RwLock<AppConfig>,
     pub audio: AudioPlayer,
     pub mpd: MpdClient,
+    /// Cada carátula de MPD (ver `mpd::art`) abre su propia conexión TCP
+    /// corta y aparte de la persistente de `idle`. Sin límite, una cola
+    /// grande (miles de canciones reales) monta esa misma cantidad de
+    /// `MpdArt` a la vez y dispara igual cantidad de conexiones
+    /// simultáneas — la mayoría de los servidores MPD tienen un
+    /// `max_connections` bajo (5-10 por defecto), así que sin este límite
+    /// el propio servidor rechaza/cuelga casi todas y la UI se siente
+    /// congelada. Un puñado de permisos alcanza: solo importan las
+    /// carátulas visibles en un momento dado.
+    pub mpd_art_semaphore: Arc<Semaphore>,
     pub musicbrainz: MusicBrainzClient,
     pub cover_art_archive: CoverArtArchiveClient,
     /// Señal para cancelar un análisis de YouTube en curso (module
@@ -31,6 +41,7 @@ impl AppState {
             config: RwLock::new(config),
             audio: AudioPlayer::spawn(),
             mpd: MpdClient::spawn(app_handle),
+            mpd_art_semaphore: Arc::new(Semaphore::new(3)),
             musicbrainz: MusicBrainzClient::new()?,
             cover_art_archive: CoverArtArchiveClient::new()?,
             youtube_probe_cancel: Mutex::new(None),

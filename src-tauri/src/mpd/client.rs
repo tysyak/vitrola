@@ -433,10 +433,6 @@ fn fetch_status_and_song(reader: &mut BufReader<TcpStream>) -> Result<(MpdStatus
     Ok((status, current_song))
 }
 
-fn fetch_queue(reader: &mut BufReader<TcpStream>) -> Result<Vec<MpdSong>, MpdError> {
-    Ok(protocol::parse_song_list(&send_and_read(reader, "playlistinfo")?))
-}
-
 /// `list album group artist` da el par álbum→artista; `count group album`
 /// da álbum→cantidad de canciones. Dos viajes de red, mezclados acá por
 /// título de álbum (mismo espíritu que `list_albums_with_details` del
@@ -464,11 +460,17 @@ fn fetch_artists(reader: &mut BufReader<TcpStream>) -> Result<Vec<MpdArtistSumma
 /// Snapshot inicial justo después de conectar: sin esto, el frontend no
 /// tendría nada que mostrar hasta que ocurriera el primer cambio real del
 /// lado de MPD.
+///
+/// `EVENT_QUEUE` viaja **sin** la cola en sí — es solo un aviso de "cambió,
+/// volvé a pedirla" (ver `get_mpd_queue`). Una cola real puede tener miles
+/// de canciones; mandar ese array entero como payload de un evento (que
+/// WRY termina inyectando como script en el WebView) es mucho más pesado
+/// que devolverlo como respuesta de un comando normal, y en este sistema
+/// específicamente le alcanzaba para trabar el WebView por completo.
 fn publish_full_snapshot(reader: &mut BufReader<TcpStream>, app_handle: &AppHandle) -> Result<(), MpdError> {
     let (status, current_song) = fetch_status_and_song(reader)?;
     let _ = app_handle.emit(EVENT_STATUS, MpdStatusEvent { status, current_song });
-    let queue = fetch_queue(reader)?;
-    let _ = app_handle.emit(EVENT_QUEUE, queue);
+    let _ = app_handle.emit(EVENT_QUEUE, ());
     Ok(())
 }
 
@@ -492,9 +494,13 @@ fn refresh_for_subsystem(
         "player" | "mixer" | "options" => fetch_status_and_song(reader).map(|(status, current_song)| {
             let _ = app_handle.emit(EVENT_STATUS, MpdStatusEvent { status, current_song });
         }),
-        "playlist" => fetch_queue(reader).map(|queue| {
-            let _ = app_handle.emit(EVENT_QUEUE, queue);
-        }),
+        // Sin payload a propósito (ver doc-comment de `publish_full_snapshot`)
+        // — es solo el aviso de "cambió"; el frontend la vuelve a pedir con
+        // `get_mpd_queue` si le importa en ese momento.
+        "playlist" => {
+            let _ = app_handle.emit(EVENT_QUEUE, ());
+            Ok(())
+        }
         _ => Ok(()),
     };
     result.map_err(|err| {
@@ -704,7 +710,7 @@ mod tests {
         let (status, current_song) = fetch_status_and_song(&mut reader).unwrap();
         assert_eq!(status.state, protocol::MpdPlayState::Stop);
         assert!(current_song.is_none());
-        assert!(fetch_queue(&mut reader).unwrap().is_empty());
+        assert!(protocol::parse_song_list(&send_and_read(&mut reader, "playlistinfo").unwrap()).is_empty());
 
         let _ = child.kill();
     }
@@ -750,7 +756,7 @@ mod tests {
         assert_eq!(status.song_id, Some(1));
         assert_eq!(current_song.unwrap().file, "silence.wav");
 
-        let queue = fetch_queue(&mut reader).unwrap();
+        let queue = protocol::parse_song_list(&send_and_read(&mut reader, "playlistinfo").unwrap());
         assert_eq!(queue.len(), 1);
         assert_eq!(queue[0].file, "silence.wav");
 

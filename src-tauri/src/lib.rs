@@ -61,18 +61,14 @@ pub fn run() {
         state.audio.set_output_device(Some(device_id));
       }
 
-      // Restaura la conexión MPD configurada en la sesión anterior (module
-      // MPD: `app_settings` guarda host/puerto/contraseña; si no hay
-      // `mpd_host` todavía, `MpdClient::spawn` ya arrancó en estado
-      // Disconnected y se queda así hasta que el usuario configure algo
-      // desde la vista).
-      if let Some(host) = db::queries::get_setting(&state.db(), "mpd_host")? {
-        let port = db::queries::get_setting(&state.db(), "mpd_port")?
-          .and_then(|p| p.parse::<u16>().ok())
-          .unwrap_or(6600);
-        let password = db::queries::get_setting(&state.db(), "mpd_password")?;
-        state.mpd.set_connection(host, port, password);
-      }
+      // La conexión MPD configurada (module MPD) ya NO se restaura acá al
+      // arrancar la app entera: hacerlo en este punto competía con Tauri
+      // terminando de crear la ventana/WebView (el hilo de `MpdClient`
+      // conecta y emite el primer `status`/cola casi de inmediato, y esa
+      // carrera contra la creación de la ventana la dejaba sin pintar
+      // nada). Ahora se conecta recién cuando el usuario entra a la
+      // sección MPD (ver `ensure_mpd_connected` / `Mpd.svelte`), momento en
+      // el que la ventana ya está completamente creada e interactiva.
 
       // Servicio MPRIS (D-Bus): expone lo que está sonando al widget de
       // medios del escritorio/playerctl/teclas multimedia. Corre en su
@@ -173,6 +169,7 @@ pub fn run() {
       commands::mpd_commands::get_mpd_artists,
       commands::mpd_commands::get_mpd_album_songs,
       commands::mpd_commands::get_mpd_artist_songs,
+      commands::mpd_commands::ensure_mpd_connected,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

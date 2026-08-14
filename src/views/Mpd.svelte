@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { _ } from 'svelte-i18n'
-  import { getMpdConfig } from '../lib/api/mpd'
+  import { ensureMpdConnected, getMpdConfig } from '../lib/api/mpd'
   import Icon from '../lib/components/Icon.svelte'
   import MpdAlbumsTab from '../lib/components/MpdAlbumsTab.svelte'
   import MpdArt from '../lib/components/MpdArt.svelte'
@@ -42,6 +42,16 @@
   let searchQuery = ''
   let searchResults: MpdSong[] = []
   let searching = false
+
+  /**
+   * Colas reales pueden tener miles de canciones (`playlistinfo` sin
+   * límite) — montar esa cantidad de `MpdSongRow`/`MpdArt` de una sola vez
+   * congela la interfaz (cada fila dispara su propio pedido de carátula).
+   * Por defecto se muestra solo una ventana alrededor de lo que está
+   * sonando; `showFullQueue` la saca a pedido explícito del usuario.
+   */
+  const QUEUE_WINDOW = 100
+  let showFullQueue = false
 
   function formatDuration(seconds: number | null): string {
     if (seconds === null) return '—'
@@ -118,7 +128,7 @@
 
   onMount(() => {
     void loadConfig()
-    void refreshAll()
+    void ensureMpdConnected().then(refreshAll)
   })
 
   type MpdTab = 'player' | 'albums' | 'artists'
@@ -126,6 +136,16 @@
 
   $: isConnected = $mpdConnectionState === 'Connected'
   $: currentSongId = $mpdStatus?.song_id ?? null
+
+  $: currentQueueIndex = $mpdQueue.findIndex((song) => song.id !== null && song.id === currentSongId)
+  $: visibleQueue = showFullQueue
+    ? $mpdQueue
+    : currentQueueIndex === -1
+      ? $mpdQueue.slice(0, QUEUE_WINDOW)
+      : $mpdQueue.slice(
+          Math.max(0, currentQueueIndex - 10),
+          Math.max(0, currentQueueIndex - 10) + QUEUE_WINDOW,
+        )
 </script>
 
 <section>
@@ -269,8 +289,14 @@
       {#if $mpdQueue.length === 0}
         <p class="empty">{$_('mpd.queue.empty')}</p>
       {:else}
+        {#if !showFullQueue && $mpdQueue.length > QUEUE_WINDOW}
+          <p class="queue-note">
+            {$_('mpd.queue.showing_window', { values: { shown: visibleQueue.length, total: $mpdQueue.length } })}
+            <button on:click={() => (showFullQueue = true)}>{$_('mpd.queue.show_all')}</button>
+          </p>
+        {/if}
         <ul>
-          {#each $mpdQueue as song (song.id ?? song.file)}
+          {#each visibleQueue as song (song.id ?? song.file)}
             <MpdSongRow
               {song}
               active={song.id !== null && song.id === currentSongId}
@@ -470,6 +496,14 @@
   }
   .empty {
     opacity: 0.7;
+  }
+  .queue-note {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.82em;
+    opacity: 0.75;
+    margin: 0 0 0.6rem;
   }
   .error {
     color: #e5484d;
