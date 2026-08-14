@@ -1,0 +1,156 @@
+use tauri::State;
+
+use crate::db::queries;
+use crate::error::AppError;
+use crate::mpd::{MpdConnectionState, MpdSong, MpdStatus};
+use crate::state::AppState;
+
+/// Vista de la config guardada expuesta al frontend — la contraseña real
+/// nunca cruza el IPC, solo si hay una guardada o no (para poder mostrar
+/// "Dejar en blanco para no cambiar" en el formulario en vez de una vacía
+/// que el usuario podría confundir con "no hay contraseña").
+#[derive(serde::Serialize)]
+pub struct MpdConfigView {
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub has_password: bool,
+}
+
+#[tauri::command]
+pub fn get_mpd_config(state: State<AppState>) -> Result<MpdConfigView, AppError> {
+    let host = queries::get_setting(&state.db(), "mpd_host")?;
+    let port = queries::get_setting(&state.db(), "mpd_port")?.and_then(|p| p.parse::<u16>().ok());
+    let has_password = queries::get_setting(&state.db(), "mpd_password")?.is_some();
+    Ok(MpdConfigView { host, port, has_password })
+}
+
+/// Guarda host/puerto/contraseña y reconecta con la config nueva de
+/// inmediato (ver `MpdClient::set_connection`). `password` es tri-estado:
+/// `None` no toca la contraseña ya guardada (así editar solo el host no
+/// obliga a reescribirla), `Some("")` la borra, `Some(pw)` la reemplaza.
+#[tauri::command]
+pub fn set_mpd_config(
+    state: State<AppState>,
+    host: String,
+    port: u16,
+    password: Option<String>,
+) -> Result<(), AppError> {
+    queries::set_setting(&state.db(), "mpd_host", &host)?;
+    queries::set_setting(&state.db(), "mpd_port", &port.to_string())?;
+    match password.as_deref() {
+        None => {}
+        Some("") => queries::delete_setting(&state.db(), "mpd_password")?,
+        Some(pw) => queries::set_setting(&state.db(), "mpd_password", pw)?,
+    }
+    let stored_password = queries::get_setting(&state.db(), "mpd_password")?;
+    state.mpd.set_connection(host, port, stored_password);
+    Ok(())
+}
+
+/// Olvida la conexión configurada: borra los 3 ajustes y le pide al
+/// cliente que corte lo que tenga abierto sin intentar reconectar.
+#[tauri::command]
+pub fn disconnect_mpd(state: State<AppState>) -> Result<(), AppError> {
+    queries::delete_setting(&state.db(), "mpd_host")?;
+    queries::delete_setting(&state.db(), "mpd_port")?;
+    queries::delete_setting(&state.db(), "mpd_password")?;
+    state.mpd.clear_connection();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_mpd_connection_state(state: State<AppState>) -> MpdConnectionState {
+    state.mpd.connection_state()
+}
+
+#[tauri::command]
+pub async fn get_mpd_status(state: State<'_, AppState>) -> Result<MpdStatus, AppError> {
+    Ok(state.mpd.status().await?)
+}
+
+#[tauri::command]
+pub async fn get_mpd_current_song(state: State<'_, AppState>) -> Result<Option<MpdSong>, AppError> {
+    Ok(state.mpd.current_song().await?)
+}
+
+#[tauri::command]
+pub async fn get_mpd_queue(state: State<'_, AppState>) -> Result<Vec<MpdSong>, AppError> {
+    Ok(state.mpd.queue().await?)
+}
+
+#[tauri::command]
+pub async fn mpd_play(state: State<'_, AppState>) -> Result<(), AppError> {
+    Ok(state.mpd.play().await?)
+}
+
+#[tauri::command]
+pub async fn mpd_play_id(state: State<'_, AppState>, song_id: u32) -> Result<(), AppError> {
+    Ok(state.mpd.play_id(song_id).await?)
+}
+
+#[tauri::command]
+pub async fn mpd_pause(state: State<'_, AppState>) -> Result<(), AppError> {
+    Ok(state.mpd.pause().await?)
+}
+
+#[tauri::command]
+pub async fn mpd_resume(state: State<'_, AppState>) -> Result<(), AppError> {
+    Ok(state.mpd.resume().await?)
+}
+
+#[tauri::command]
+pub async fn mpd_stop(state: State<'_, AppState>) -> Result<(), AppError> {
+    Ok(state.mpd.stop().await?)
+}
+
+#[tauri::command]
+pub async fn mpd_next(state: State<'_, AppState>) -> Result<(), AppError> {
+    Ok(state.mpd.next().await?)
+}
+
+#[tauri::command]
+pub async fn mpd_previous(state: State<'_, AppState>) -> Result<(), AppError> {
+    Ok(state.mpd.previous().await?)
+}
+
+#[tauri::command]
+pub async fn mpd_seek(state: State<'_, AppState>, seconds: f64) -> Result<(), AppError> {
+    Ok(state.mpd.seek(seconds).await?)
+}
+
+#[tauri::command]
+pub async fn mpd_set_volume(state: State<'_, AppState>, volume: u8) -> Result<(), AppError> {
+    Ok(state.mpd.set_volume(volume).await?)
+}
+
+#[tauri::command]
+pub async fn mpd_set_random(state: State<'_, AppState>, enabled: bool) -> Result<(), AppError> {
+    Ok(state.mpd.set_random(enabled).await?)
+}
+
+#[tauri::command]
+pub async fn mpd_set_repeat(state: State<'_, AppState>, enabled: bool) -> Result<(), AppError> {
+    Ok(state.mpd.set_repeat(enabled).await?)
+}
+
+#[tauri::command]
+pub async fn mpd_search(state: State<'_, AppState>, query: String) -> Result<Vec<MpdSong>, AppError> {
+    Ok(state.mpd.search(query).await?)
+}
+
+/// Devuelve el id de cola (`songid`) que MPD le asignó a lo recién
+/// agregado.
+#[tauri::command]
+pub async fn mpd_add_to_queue(state: State<'_, AppState>, uri: String) -> Result<u32, AppError> {
+    Ok(state.mpd.add_to_queue(uri).await?)
+}
+
+#[tauri::command]
+pub async fn mpd_remove_from_queue(state: State<'_, AppState>, song_id: u32) -> Result<(), AppError> {
+    Ok(state.mpd.remove_from_queue(song_id).await?)
+}
+
+#[tauri::command]
+pub async fn mpd_clear_queue(state: State<'_, AppState>) -> Result<(), AppError> {
+    Ok(state.mpd.clear_queue().await?)
+}
