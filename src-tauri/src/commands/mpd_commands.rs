@@ -2,7 +2,7 @@ use tauri::State;
 
 use crate::db::queries;
 use crate::error::AppError;
-use crate::mpd::{MpdConnectionState, MpdSong, MpdStatus};
+use crate::mpd::{MpdAlbumSummary, MpdArtistSummary, MpdConnectionState, MpdSong, MpdStatus};
 use crate::state::AppState;
 
 /// Vista de la config guardada expuesta al frontend — la contraseña real
@@ -169,4 +169,24 @@ pub async fn get_mpd_art(state: State<'_, AppState>, uri: String) -> Result<Opti
         .map_err(|_| crate::error::MpdError::Io(std::io::Error::other("tarea de carátula cancelada")))?;
     let path = result?;
     Ok(path.map(|p| p.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+pub async fn get_mpd_albums(state: State<'_, AppState>) -> Result<Vec<MpdAlbumSummary>, AppError> {
+    Ok(state.mpd.list_albums().await?)
+}
+
+#[tauri::command]
+pub async fn get_mpd_artists(state: State<'_, AppState>) -> Result<Vec<MpdArtistSummary>, AppError> {
+    Ok(state.mpd.list_artists().await?)
+}
+
+#[tauri::command]
+pub async fn get_mpd_album_songs(state: State<'_, AppState>, album: String) -> Result<Vec<MpdSong>, AppError> {
+    Ok(state.mpd.songs_by_album(album).await?)
+}
+
+#[tauri::command]
+pub async fn get_mpd_artist_songs(state: State<'_, AppState>, artist: String) -> Result<Vec<MpdSong>, AppError> {
+    Ok(state.mpd.songs_by_artist(artist).await?)
 }

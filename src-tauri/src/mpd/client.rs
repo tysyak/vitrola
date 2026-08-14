@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter};
 
-use super::protocol::{self, MpdSong, MpdStatus};
+use super::protocol::{self, MpdAlbumSummary, MpdArtistSummary, MpdSong, MpdStatus};
 use crate::error::MpdError;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -78,6 +78,10 @@ enum MpdCommand {
     AddToQueue(String, Reply<u32>),
     RemoveFromQueue(u32, Reply<()>),
     ClearQueue(Reply<()>),
+    ListAlbums(Reply<Vec<MpdAlbumSummary>>),
+    ListArtists(Reply<Vec<MpdArtistSummary>>),
+    SongsByAlbum(String, Reply<Vec<MpdSong>>),
+    SongsByArtist(String, Reply<Vec<MpdSong>>),
 }
 
 /// Handle clonable hacia el hilo de conexión — mismo rol que `AudioPlayer`
@@ -214,6 +218,22 @@ impl MpdClient {
     pub async fn clear_queue(&self) -> Result<(), MpdError> {
         self.call(MpdCommand::ClearQueue).await
     }
+
+    pub async fn list_albums(&self) -> Result<Vec<MpdAlbumSummary>, MpdError> {
+        self.call(MpdCommand::ListAlbums).await
+    }
+
+    pub async fn list_artists(&self) -> Result<Vec<MpdArtistSummary>, MpdError> {
+        self.call(MpdCommand::ListArtists).await
+    }
+
+    pub async fn songs_by_album(&self, album: String) -> Result<Vec<MpdSong>, MpdError> {
+        self.call(|reply| MpdCommand::SongsByAlbum(album, reply)).await
+    }
+
+    pub async fn songs_by_artist(&self, artist: String) -> Result<Vec<MpdSong>, MpdError> {
+        self.call(|reply| MpdCommand::SongsByArtist(artist, reply)).await
+    }
 }
 
 fn set_state(connection_state: &Mutex<MpdConnectionState>, app_handle: &AppHandle, value: MpdConnectionState) {
@@ -278,6 +298,18 @@ fn reply_not_connected(cmd: MpdCommand) {
             let _ = reply.send(Err(MpdError::NotConnected));
         }
         MpdCommand::ClearQueue(reply) => {
+            let _ = reply.send(Err(MpdError::NotConnected));
+        }
+        MpdCommand::ListAlbums(reply) => {
+            let _ = reply.send(Err(MpdError::NotConnected));
+        }
+        MpdCommand::ListArtists(reply) => {
+            let _ = reply.send(Err(MpdError::NotConnected));
+        }
+        MpdCommand::SongsByAlbum(_, reply) => {
+            let _ = reply.send(Err(MpdError::NotConnected));
+        }
+        MpdCommand::SongsByArtist(_, reply) => {
             let _ = reply.send(Err(MpdError::NotConnected));
         }
     }
@@ -405,6 +437,30 @@ fn fetch_queue(reader: &mut BufReader<TcpStream>) -> Result<Vec<MpdSong>, MpdErr
     Ok(protocol::parse_song_list(&send_and_read(reader, "playlistinfo")?))
 }
 
+/// `list album group artist` da el par álbum→artista; `count group album`
+/// da álbum→cantidad de canciones. Dos viajes de red, mezclados acá por
+/// título de álbum (mismo espíritu que `list_albums_with_details` del
+/// lado de la biblioteca local: el nombre es la clave, no un id — MPD no
+/// tiene ids de álbum).
+fn fetch_albums(reader: &mut BufReader<TcpStream>) -> Result<Vec<MpdAlbumSummary>, MpdError> {
+    let grouped = protocol::parse_grouped_list(&send_and_read(reader, "list album group artist")?, "Artist", "Album");
+    let counts = protocol::parse_counts(&send_and_read(reader, "count group album")?, "Album");
+    Ok(grouped
+        .into_iter()
+        .map(|(artist, title)| {
+            let song_count = counts.iter().find(|(t, _)| *t == title).map_or(0, |(_, n)| *n);
+            MpdAlbumSummary { title, artist, song_count }
+        })
+        .collect())
+}
+
+/// `count group artist` ya da nombre + cantidad de canciones en un solo
+/// viaje — a diferencia de álbumes, acá no hace falta combinar con `list`.
+fn fetch_artists(reader: &mut BufReader<TcpStream>) -> Result<Vec<MpdArtistSummary>, MpdError> {
+    let counts = protocol::parse_counts(&send_and_read(reader, "count group artist")?, "Artist");
+    Ok(counts.into_iter().map(|(name, song_count)| MpdArtistSummary { name, song_count }).collect())
+}
+
 /// Snapshot inicial justo después de conectar: sin esto, el frontend no
 /// tendría nada que mostrar hasta que ocurriera el primer cambio real del
 /// lado de MPD.
@@ -501,6 +557,16 @@ fn execute_command(cmd: MpdCommand, reader: &mut BufReader<TcpStream>) -> bool {
             run!(send_and_read(reader, &format!("deleteid {id}")).map(|_| ()), reply)
         }
         MpdCommand::ClearQueue(reply) => run!(send_and_read(reader, "clear").map(|_| ()), reply),
+        MpdCommand::ListAlbums(reply) => run!(fetch_albums(reader), reply),
+        MpdCommand::ListArtists(reply) => run!(fetch_artists(reader), reply),
+        MpdCommand::SongsByAlbum(album, reply) => {
+            let command = format!("find album {}", protocol::quote_arg(&album));
+            run!(send_and_read(reader, &command).map(|b| protocol::parse_song_list(&b)), reply)
+        }
+        MpdCommand::SongsByArtist(artist, reply) => {
+            let command = format!("find artist {}", protocol::quote_arg(&artist));
+            run!(send_and_read(reader, &command).map(|b| protocol::parse_song_list(&b)), reply)
+        }
     }
 }
 
@@ -708,6 +774,74 @@ mod tests {
         // el caso que `parse_response_terminator` mapea a `AuthFailed`.
         let err = connect_and_handshake(&config).unwrap_err();
         assert!(matches!(err, MpdError::AuthFailed));
+
+        let _ = child.kill();
+    }
+
+    fn write_tagged_flac(path: &std::path::Path, artist: &str, album: &str) -> bool {
+        std::process::Command::new("ffmpeg")
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=1",
+                "-c:a",
+                "flac",
+                "-metadata",
+                &format!("artist={artist}"),
+                "-metadata",
+                &format!("album={album}"),
+                "-y",
+                "-loglevel",
+                "error",
+            ])
+            .arg(path)
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false)
+    }
+
+    #[test]
+    #[ignore]
+    fn lists_albums_and_artists_grouped_from_real_tagged_tracks() {
+        let (mut child, port, dir) = spawn_test_mpd();
+        let music_dir = dir.path().join("music");
+        assert!(write_tagged_flac(&music_dir.join("a1.flac"), "ArtistaA", "AlbumUno"));
+        assert!(write_tagged_flac(&music_dir.join("a2.flac"), "ArtistaA", "AlbumDos"));
+        assert!(write_tagged_flac(&music_dir.join("b1.flac"), "ArtistaB", "AlbumTres"));
+
+        let config = MpdConnectionConfig {
+            host: "127.0.0.1".to_string(),
+            port,
+            password: None,
+        };
+        let mut reader = connect_and_handshake(&config).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            send_and_read(&mut reader, "update").unwrap();
+            if protocol::parse_song_list(&send_and_read(&mut reader, "listall").unwrap()).len() == 3 {
+                break;
+            }
+            if Instant::now() >= deadline {
+                panic!("mpd no terminó de indexar a tiempo");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+
+        let mut albums = fetch_albums(&mut reader).unwrap();
+        albums.sort_by(|a, b| a.title.cmp(&b.title));
+        assert_eq!(albums.len(), 3);
+        assert_eq!(albums[0].title, "AlbumDos");
+        assert_eq!(albums[0].artist.as_deref(), Some("ArtistaA"));
+        assert_eq!(albums[0].song_count, 1);
+
+        let mut artists = fetch_artists(&mut reader).unwrap();
+        artists.sort_by(|a, b| a.name.cmp(&b.name));
+        assert_eq!(artists.len(), 2);
+        assert_eq!(artists[0].name, "ArtistaA");
+        assert_eq!(artists[0].song_count, 2);
+        assert_eq!(artists[1].name, "ArtistaB");
+        assert_eq!(artists[1].song_count, 1);
 
         let _ = child.kill();
     }

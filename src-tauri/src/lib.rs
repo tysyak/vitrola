@@ -169,6 +169,10 @@ pub fn run() {
       commands::mpd_commands::mpd_remove_from_queue,
       commands::mpd_commands::mpd_clear_queue,
       commands::mpd_commands::get_mpd_art,
+      commands::mpd_commands::get_mpd_albums,
+      commands::mpd_commands::get_mpd_artists,
+      commands::mpd_commands::get_mpd_album_songs,
+      commands::mpd_commands::get_mpd_artist_songs,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

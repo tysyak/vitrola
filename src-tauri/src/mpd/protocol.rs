@@ -46,6 +46,19 @@ pub struct MpdSong {
     pub track: Option<String>,
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct MpdAlbumSummary {
+    pub title: String,
+    pub artist: Option<String>,
+    pub song_count: u32,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct MpdArtistSummary {
+    pub name: String,
+    pub song_count: u32,
+}
+
 fn get<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
     pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
 }
@@ -170,6 +183,42 @@ pub(crate) fn parse_idle_changed(body: &str) -> Vec<String> {
         .filter(|(k, _)| k == "changed")
         .map(|(_, v)| v)
         .collect()
+}
+
+/// Respuesta de `list <value_field> group <group_field>` (p. ej. `list
+/// album group artist`): MPD imprime la línea de `group_field` **una sola
+/// vez por grupo**, seguida de todas las líneas de `value_field` que le
+/// pertenecen — no repite el grupo en cada línea. Por eso hay que
+/// arrastrar "el último grupo visto" en vez de esperar pares 1 a 1.
+pub(crate) fn parse_grouped_list(body: &str, group_field: &str, value_field: &str) -> Vec<(Option<String>, String)> {
+    let mut result = Vec::new();
+    let mut current_group: Option<String> = None;
+    for (key, value) in parse_key_value_block(body) {
+        if key == group_field {
+            current_group = Some(value);
+        } else if key == value_field {
+            result.push((current_group.clone(), value));
+        }
+    }
+    result
+}
+
+/// Respuesta de `count group <field>`: bloques repetidos `<field>:
+/// <valor>\nsongs: <n>\nplaytime: <t>\n`. Devuelve pares `(valor, n)`,
+/// ignorando `playtime` (no se usa).
+pub(crate) fn parse_counts(body: &str, field: &str) -> Vec<(String, u32)> {
+    let mut result = Vec::new();
+    let mut current: Option<String> = None;
+    for (key, value) in parse_key_value_block(body) {
+        if key == field {
+            current = Some(value);
+        } else if key == "songs" {
+            if let (Some(name), Ok(n)) = (&current, value.parse()) {
+                result.push((name.clone(), n));
+            }
+        }
+    }
+    result
 }
 
 /// Los argumentos de comando de MPD con espacios/comillas van entre
@@ -305,6 +354,52 @@ mod tests {
     #[test]
     fn parse_idle_changed_is_empty_when_nothing_changed() {
         assert!(parse_idle_changed("").is_empty());
+    }
+
+    #[test]
+    fn parse_grouped_list_pairs_each_value_with_the_last_group_seen() {
+        // Respuesta real de `list album group artist` con dos álbumes para
+        // el mismo artista seguidos de un segundo artista.
+        let body = "Artist: ArtistaA\nAlbum: AlbumDos\nAlbum: AlbumUno\nArtist: ArtistaB\nAlbum: AlbumTres\n";
+        let pairs = parse_grouped_list(body, "Artist", "Album");
+        assert_eq!(
+            pairs,
+            vec![
+                (Some("ArtistaA".to_string()), "AlbumDos".to_string()),
+                (Some("ArtistaA".to_string()), "AlbumUno".to_string()),
+                (Some("ArtistaB".to_string()), "AlbumTres".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_grouped_list_is_empty_for_an_empty_body() {
+        assert!(parse_grouped_list("", "Artist", "Album").is_empty());
+    }
+
+    #[test]
+    fn parse_counts_reads_songs_per_group_ignoring_playtime() {
+        // Respuesta real de `count group album`.
+        let body = "Album: AlbumDos\nsongs: 1\nplaytime: 1\nAlbum: AlbumTres\nsongs: 1\nplaytime: 1\nAlbum: AlbumUno\nsongs: 1\nplaytime: 1\n";
+        let counts = parse_counts(body, "Album");
+        assert_eq!(
+            counts,
+            vec![
+                ("AlbumDos".to_string(), 1),
+                ("AlbumTres".to_string(), 1),
+                ("AlbumUno".to_string(), 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_counts_handles_multi_song_groups() {
+        // Respuesta real de `count group artist` (ArtistaA tiene 2 pistas).
+        let body = "Artist: ArtistaA\nsongs: 2\nplaytime: 2\nArtist: ArtistaB\nsongs: 1\nplaytime: 1\n";
+        assert_eq!(
+            parse_counts(body, "Artist"),
+            vec![("ArtistaA".to_string(), 2), ("ArtistaB".to_string(), 1)]
+        );
     }
 
     #[test]
