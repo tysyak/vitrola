@@ -27,3 +27,6 @@ export const mpdSearch = (query: string) => invoke<MpdSong[]>('mpd_search', { qu
 export const mpdAddToQueue = (uri: string) => invoke<number>('mpd_add_to_queue', { uri })
 export const mpdRemoveFromQueue = (songId: number) => invoke<void>('mpd_remove_from_queue', { songId })
 export const mpdClearQueue = () => invoke<void>('mpd_clear_queue')
+
+/** Carátula embebida o de carpeta para `uri` (ver `mpd::art`), ya cacheada en disco. */
+export const getMpdArt = (uri: string) => invoke<string | null>('get_mpd_art', { uri })

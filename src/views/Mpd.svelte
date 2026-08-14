@@ -3,6 +3,7 @@
   import { _ } from 'svelte-i18n'
   import { getMpdConfig } from '../lib/api/mpd'
   import Icon from '../lib/components/Icon.svelte'
+  import MpdArt from '../lib/components/MpdArt.svelte'
   import { errorKeyFrom } from '../lib/errorMap'
   import {
     addToQueue,
@@ -171,13 +172,14 @@
   {#if isConnected}
     <fieldset class="transport-fieldset">
       <legend>{$_('mpd.title')}</legend>
-      <p class="now-playing">
+      <div class="now-playing">
         {#if $mpdCurrentSong}
-          {songLabel($mpdCurrentSong)}{#if $mpdCurrentSong.artist} — {$mpdCurrentSong.artist}{/if}
+          <MpdArt uri={$mpdCurrentSong.file} size={44} />
+          <span>{songLabel($mpdCurrentSong)}{#if $mpdCurrentSong.artist} — {$mpdCurrentSong.artist}{/if}</span>
         {:else}
-          {$_('player.nothing_playing')}
+          <span>{$_('player.nothing_playing')}</span>
         {/if}
-      </p>
+      </div>
 
       <div class="transport-row">
         <button class="icon-button" on:click={() => guarded(previous)} title={$_('player.previous')}>
@@ -246,6 +248,7 @@
         <ul>
           {#each $mpdQueue as song (song.id ?? song.file)}
             <li class:active={song.id !== null && song.id === currentSongId}>
+              <MpdArt uri={song.file} size={32} />
               <button
                 class="track-button"
                 on:click={() => song.id !== null && guarded(() => playId(song.id ?? 0))}
@@ -283,6 +286,7 @@
         <ul>
           {#each searchResults as song (song.file)}
             <li>
+              <MpdArt uri={song.file} size={32} />
               <span class="track-button">{songLabel(song)}{#if song.artist} — {song.artist}{/if}</span>
               <span class="format">{formatDuration(song.duration)}</span>
               <button
@@ -352,6 +356,9 @@
     margin-top: 0.4rem;
   }
   .now-playing {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
     margin: 0 0 0.6rem;
     font-weight: 600;
   }
