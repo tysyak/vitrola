@@ -217,7 +217,7 @@ export interface MpdConfig {
 /** MPD no tiene ids de álbum/artista — el nombre es la clave, igual que `AlbumSummary` local. */
 export interface MpdAlbumSummary {
   title: string
-  artist: string | null
+  artist_names: string[]
   song_count: number
 }
 

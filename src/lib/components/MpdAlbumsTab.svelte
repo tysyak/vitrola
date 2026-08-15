@@ -21,7 +21,10 @@
   $: filteredAlbums = albums.filter((album) => {
     const term = searchTerm.trim().toLowerCase()
     if (!term) return true
-    return album.title.toLowerCase().includes(term) || (album.artist ?? '').toLowerCase().includes(term)
+    return (
+      album.title.toLowerCase().includes(term) ||
+      album.artist_names.some((artist) => artist.toLowerCase().includes(term))
+    )
   })
 
   onMount(async () => {
@@ -76,7 +79,9 @@
     <button class="back-button" on:click={back}>← {$_('common.back')}</button>
     <div class="detail-title">
       <strong>{selectedAlbum.title}</strong>
-      {#if selectedAlbum.artist}<span class="subtitle">{selectedAlbum.artist}</span>{/if}
+      {#if selectedAlbum.artist_names.length > 0}
+        <span class="subtitle">{selectedAlbum.artist_names.join(', ')}</span>
+      {/if}
     </div>
     {#if albumSongs.length > 0}
       <button on:click={playAll}>{$_('playlists.play_all')}</button>
@@ -101,7 +106,7 @@
     <p class="empty">{$_('common.no_results')}</p>
   {:else}
     <div class="grid">
-      {#each filteredAlbums as album (`${album.title}-${album.artist ?? ''}`)}
+      {#each filteredAlbums as album (album.title)}
         <button class="card" on:click={() => openAlbum(album)}>
           {#await resolveMpdAlbumArt(album.title)}
             <div class="cover empty"></div>
@@ -113,7 +118,9 @@
             {/if}
           {/await}
           <strong class="title" title={album.title}>{album.title}</strong>
-          <span class="subtitle" title={album.artist ?? ''}>{album.artist ?? '—'}</span>
+          <span class="subtitle" title={album.artist_names.join(', ')}>
+            {album.artist_names.join(', ') || '—'}
+          </span>
         </button>
       {/each}
     </div>

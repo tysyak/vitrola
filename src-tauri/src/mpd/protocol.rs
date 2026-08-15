@@ -49,7 +49,10 @@ pub struct MpdSong {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct MpdAlbumSummary {
     pub title: String,
-    pub artist: Option<String>,
+    /// Ordenados alfabéticamente; más de uno cuando el álbum tiene pistas
+    /// acreditadas a distintos artistas (compilación, colaboraciones) —
+    /// mismo criterio que `list_albums_with_details` del lado local.
+    pub artist_names: Vec<String>,
     pub song_count: u32,
 }
 

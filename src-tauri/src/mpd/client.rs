@@ -438,14 +438,38 @@ fn fetch_status_and_song(reader: &mut BufReader<TcpStream>) -> Result<(MpdStatus
 /// título de álbum (mismo espíritu que `list_albums_with_details` del
 /// lado de la biblioteca local: el nombre es la clave, no un id — MPD no
 /// tiene ids de álbum).
+///
+/// `list album group artist` imprime **un par por cada combinación**
+/// artista×álbum: si un álbum tiene pistas acreditadas a distintos
+/// artistas (compilación, colaboraciones), MPD devuelve varias tuplas
+/// con el mismo título — hay que fusionarlas en una sola entrada con
+/// todos los artistas, igual que hace `list_albums_with_details` en SQL
+/// del lado de la biblioteca local (`GROUP BY title` + lista de
+/// artistas), o quedan tarjetas repetidas para el mismo álbum.
 fn fetch_albums(reader: &mut BufReader<TcpStream>) -> Result<Vec<MpdAlbumSummary>, MpdError> {
     let grouped = protocol::parse_grouped_list(&send_and_read(reader, "list album group artist")?, "Artist", "Album");
     let counts = protocol::parse_counts(&send_and_read(reader, "count group album")?, "Album");
-    Ok(grouped
+
+    let mut albums: Vec<(String, Vec<String>)> = Vec::new();
+    for (artist, title) in grouped {
+        match albums.iter_mut().find(|(existing_title, _)| *existing_title == title) {
+            Some((_, artists)) => {
+                if let Some(artist) = artist {
+                    if !artists.contains(&artist) {
+                        artists.push(artist);
+                    }
+                }
+            }
+            None => albums.push((title, artist.into_iter().collect())),
+        }
+    }
+
+    Ok(albums
         .into_iter()
-        .map(|(artist, title)| {
+        .map(|(title, mut artist_names)| {
+            artist_names.sort();
             let song_count = counts.iter().find(|(t, _)| *t == title).map_or(0, |(_, n)| *n);
-            MpdAlbumSummary { title, artist, song_count }
+            MpdAlbumSummary { title, artist_names, song_count }
         })
         .collect())
 }
@@ -815,6 +839,10 @@ mod tests {
         assert!(write_tagged_flac(&music_dir.join("a1.flac"), "ArtistaA", "AlbumUno"));
         assert!(write_tagged_flac(&music_dir.join("a2.flac"), "ArtistaA", "AlbumDos"));
         assert!(write_tagged_flac(&music_dir.join("b1.flac"), "ArtistaB", "AlbumTres"));
+        // Mismo álbum que b1.flac pero con otro artista: prueba que
+        // `fetch_albums` fusiona ambos en una sola entrada en vez de
+        // repetir la tarjeta de "AlbumTres" una vez por artista.
+        assert!(write_tagged_flac(&music_dir.join("c1.flac"), "ArtistaC", "AlbumTres"));
 
         let config = MpdConnectionConfig {
             host: "127.0.0.1".to_string(),
@@ -825,7 +853,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             send_and_read(&mut reader, "update").unwrap();
-            if protocol::parse_song_list(&send_and_read(&mut reader, "listall").unwrap()).len() == 3 {
+            if protocol::parse_song_list(&send_and_read(&mut reader, "listall").unwrap()).len() == 4 {
                 break;
             }
             if Instant::now() >= deadline {
@@ -838,16 +866,22 @@ mod tests {
         albums.sort_by(|a, b| a.title.cmp(&b.title));
         assert_eq!(albums.len(), 3);
         assert_eq!(albums[0].title, "AlbumDos");
-        assert_eq!(albums[0].artist.as_deref(), Some("ArtistaA"));
+        assert_eq!(albums[0].artist_names, vec!["ArtistaA".to_string()]);
         assert_eq!(albums[0].song_count, 1);
+
+        let album_tres = albums.iter().find(|a| a.title == "AlbumTres").unwrap();
+        assert_eq!(album_tres.artist_names, vec!["ArtistaB".to_string(), "ArtistaC".to_string()]);
+        assert_eq!(album_tres.song_count, 2);
 
         let mut artists = fetch_artists(&mut reader).unwrap();
         artists.sort_by(|a, b| a.name.cmp(&b.name));
-        assert_eq!(artists.len(), 2);
+        assert_eq!(artists.len(), 3);
         assert_eq!(artists[0].name, "ArtistaA");
         assert_eq!(artists[0].song_count, 2);
         assert_eq!(artists[1].name, "ArtistaB");
         assert_eq!(artists[1].song_count, 1);
+        assert_eq!(artists[2].name, "ArtistaC");
+        assert_eq!(artists[2].song_count, 1);
 
         let _ = child.kill();
     }
