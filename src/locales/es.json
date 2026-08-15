@@ -205,8 +205,10 @@
       "remove": "Quitar",
       "clear": "Vaciar cola",
       "clear_confirm": "¿Vaciar toda la cola de MPD?",
-      "showing_window": "Mostrando {shown} de {total} canciones (cerca de la que suena)",
-      "show_all": "Mostrar toda la cola"
+      "page": "Página {current} de {total}",
+      "prev_page": "Anterior",
+      "next_page": "Siguiente",
+      "jump_to_current": "Ir a la canción actual"
     },
     "search": {
       "title": "Buscar en MPD",

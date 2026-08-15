@@ -47,11 +47,15 @@
    * Colas reales pueden tener miles de canciones (`playlistinfo` sin
    * límite) — montar esa cantidad de `MpdSongRow`/`MpdArt` de una sola vez
    * congela la interfaz (cada fila dispara su propio pedido de carátula).
-   * Por defecto se muestra solo una ventana alrededor de lo que está
-   * sonando; `showFullQueue` la saca a pedido explícito del usuario.
+   * Paginado real en vez de ventana fija + todo-o-nada: `currentPage`
+   * solo se resetea a la página de la canción sonando cuando cambia el
+   * TAMAÑO de la cola (carga inicial, se agregó/quitó algo) — no en cada
+   * avance de canción, para no interrumpir al usuario si está navegando
+   * otra página a propósito.
    */
-  const QUEUE_WINDOW = 100
-  let showFullQueue = false
+  const PAGE_SIZE = 100
+  let currentPage = 0
+  let lastQueueLength = -1
 
   function formatDuration(seconds: number | null): string {
     if (seconds === null) return '—'
@@ -152,14 +156,16 @@
   $: currentSongId = $mpdStatus?.song_id ?? null
 
   $: currentQueueIndex = $mpdQueue.findIndex((song) => song.id !== null && song.id === currentSongId)
-  $: visibleQueue = showFullQueue
-    ? $mpdQueue
-    : currentQueueIndex === -1
-      ? $mpdQueue.slice(0, QUEUE_WINDOW)
-      : $mpdQueue.slice(
-          Math.max(0, currentQueueIndex - 10),
-          Math.max(0, currentQueueIndex - 10) + QUEUE_WINDOW,
-        )
+  $: if ($mpdQueue.length !== lastQueueLength) {
+    lastQueueLength = $mpdQueue.length
+    currentPage = currentQueueIndex >= 0 ? Math.floor(currentQueueIndex / PAGE_SIZE) : 0
+  }
+  $: totalPages = Math.max(1, Math.ceil($mpdQueue.length / PAGE_SIZE))
+  $: visibleQueue = $mpdQueue.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
+
+  function jumpToCurrentPage() {
+    if (currentQueueIndex >= 0) currentPage = Math.floor(currentQueueIndex / PAGE_SIZE)
+  }
 </script>
 
 <section>
@@ -303,10 +309,18 @@
       {#if $mpdQueue.length === 0}
         <p class="empty">{$_('mpd.queue.empty')}</p>
       {:else}
-        {#if !showFullQueue && $mpdQueue.length > QUEUE_WINDOW}
+        {#if totalPages > 1}
           <p class="queue-note">
-            {$_('mpd.queue.showing_window', { values: { shown: visibleQueue.length, total: $mpdQueue.length } })}
-            <button on:click={() => (showFullQueue = true)}>{$_('mpd.queue.show_all')}</button>
+            <button disabled={currentPage === 0} on:click={() => currentPage--}>
+              {$_('mpd.queue.prev_page')}
+            </button>
+            {$_('mpd.queue.page', { values: { current: currentPage + 1, total: totalPages } })}
+            <button disabled={currentPage >= totalPages - 1} on:click={() => currentPage++}>
+              {$_('mpd.queue.next_page')}
+            </button>
+            {#if currentQueueIndex >= 0 && Math.floor(currentQueueIndex / PAGE_SIZE) !== currentPage}
+              <button on:click={jumpToCurrentPage}>{$_('mpd.queue.jump_to_current')}</button>
+            {/if}
           </p>
         {/if}
         <ul>
