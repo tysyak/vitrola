@@ -6,10 +6,10 @@
   import MpdAlbumsTab from '../lib/components/MpdAlbumsTab.svelte'
   import MpdArt from '../lib/components/MpdArt.svelte'
   import MpdArtistsTab from '../lib/components/MpdArtistsTab.svelte'
+  import MpdSearchTab from '../lib/components/MpdSearchTab.svelte'
   import MpdSongRow from '../lib/components/MpdSongRow.svelte'
   import { errorKeyFrom } from '../lib/errorMap'
   import {
-    addToQueue,
     clearQueue,
     disconnect,
     mpdConnectionState,
@@ -22,9 +22,9 @@
     refreshAll,
     removeFromQueue,
     saveConfig,
-    search,
     seek,
     setVolume,
+    shuffleLibrary,
     stop,
     toggleRandom,
     toggleRepeat,
@@ -38,10 +38,6 @@
   let hasStoredPassword = false
   let errorKey: string | null = null
   let saving = false
-
-  let searchQuery = ''
-  let searchResults: MpdSong[] = []
-  let searching = false
 
   /**
    * Colas reales pueden tener miles de canciones (`playlistinfo` sin
@@ -101,37 +97,14 @@
     })
   }
 
-  function handleSearch() {
-    if (!searchQuery.trim()) return
-    searching = true
-    void guarded(async () => {
-      searchResults = await search(searchQuery)
-    }).finally(() => {
-      searching = false
-    })
-  }
-
-  function handleAddToQueue(song: MpdSong) {
-    void guarded(async () => {
-      await addToQueue(song.file)
-    })
-  }
-
-  /**
-   * "Reproducir ya" de un resultado de búsqueda: agrega a la cola actual
-   * (sin vaciarla — a diferencia de "reproducir todo" de álbum/artista,
-   * acá el usuario solo quiere escuchar esta canción) y salta a ella.
-   */
-  function handlePlaySearchResult(song: MpdSong) {
-    void guarded(async () => {
-      const id = await addToQueue(song.file)
-      await playId(id)
-    })
-  }
-
   function handleClearQueue() {
     if (!confirm($_('mpd.queue.clear_confirm'))) return
     void guarded(() => clearQueue())
+  }
+
+  function handleShuffleLibrary() {
+    if (!confirm($_('mpd.queue.shuffle_library_confirm'))) return
+    void guarded(() => shuffleLibrary())
   }
 
   function handleSeekInput(event: Event) {
@@ -149,7 +122,7 @@
     void ensureMpdConnected().then(refreshAll)
   })
 
-  type MpdTab = 'player' | 'albums' | 'artists'
+  type MpdTab = 'player' | 'albums' | 'artists' | 'search'
   let activeTab: MpdTab = 'player'
 
   $: isConnected = $mpdConnectionState === 'Connected'
@@ -226,6 +199,9 @@
       <button class:active={activeTab === 'artists'} on:click={() => (activeTab = 'artists')}>
         {$_('menu.artists')}
       </button>
+      <button class:active={activeTab === 'search'} on:click={() => (activeTab = 'search')}>
+        {$_('mpd.tabs.search')}
+      </button>
     </div>
   {/if}
 
@@ -233,6 +209,8 @@
     <MpdAlbumsTab />
   {:else if isConnected && activeTab === 'artists'}
     <MpdArtistsTab />
+  {:else if isConnected && activeTab === 'search'}
+    <MpdSearchTab />
   {:else if isConnected}
     <fieldset class="transport-fieldset">
       <legend>{$_('mpd.title')}</legend>
@@ -262,15 +240,17 @@
           class="toggle-button"
           class:active={$mpdStatus?.random}
           on:click={() => guarded(toggleRandom)}
+          title={$_('mpd.random')}
         >
-          {$_('mpd.random')}
+          <Icon name="shuffle" size={16} />
         </button>
         <button
           class="toggle-button"
           class:active={$mpdStatus?.repeat}
           on:click={() => guarded(toggleRepeat)}
+          title={$_('mpd.repeat')}
         >
-          {$_('mpd.repeat')}
+          <Icon name="repeat" size={16} />
         </button>
       </div>
 
@@ -302,9 +282,14 @@
     <section class="queue-section">
       <header>
         <h3>{$_('player.queue')} ({$mpdQueue.length})</h3>
-        {#if $mpdQueue.length > 0}
-          <button on:click={handleClearQueue}>{$_('mpd.queue.clear')}</button>
-        {/if}
+        <div class="queue-actions">
+          <button on:click={handleShuffleLibrary}>{$_('mpd.queue.shuffle_library')}</button>
+          {#if $mpdQueue.length > 0}
+            <button class="icon-button" on:click={handleClearQueue} title={$_('mpd.queue.clear')}>
+              <Icon name="trash" size={16} />
+            </button>
+          {/if}
+        </div>
       </header>
       {#if $mpdQueue.length === 0}
         <p class="empty">{$_('mpd.queue.empty')}</p>
@@ -331,33 +316,6 @@
               onPlay={song.id !== null ? () => guarded(() => playId(song.id ?? 0)) : null}
               onRemove={song.id !== null ? () => guarded(() => removeFromQueue(song.id ?? 0)) : null}
               removeTitle={$_('mpd.queue.remove')}
-            />
-          {/each}
-        </ul>
-      {/if}
-    </section>
-
-    <section class="search-section">
-      <h3>{$_('mpd.search.title')}</h3>
-      <div class="search-row">
-        <input
-          type="text"
-          bind:value={searchQuery}
-          placeholder={$_('mpd.search.placeholder')}
-          on:keydown={(e) => e.key === 'Enter' && handleSearch()}
-        />
-        <button on:click={handleSearch} disabled={searching}>{$_('mpd.search.button')}</button>
-      </div>
-      {#if searchResults.length === 0}
-        <p class="empty">{$_('mpd.search.empty')}</p>
-      {:else}
-        <ul>
-          {#each searchResults as song (song.file)}
-            <MpdSongRow
-              {song}
-              onPlay={() => handlePlaySearchResult(song)}
-              onAdd={() => handleAddToQueue(song)}
-              addTitle={$_('mpd.search.add_to_queue')}
             />
           {/each}
         </ul>
@@ -476,13 +434,17 @@
     color: var(--accent);
   }
   .toggle-button {
-    padding: 0.35rem 0.7rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
     border: 1px solid var(--border);
     border-radius: 6px;
     background: none;
     color: var(--text);
     cursor: pointer;
-    font-size: 0.85em;
   }
   .toggle-button.active {
     background: var(--accent-bg);
@@ -500,16 +462,9 @@
     flex-grow: 1;
     margin-top: 0;
   }
-  .queue-section,
-  .search-section {
+  .queue-section {
     padding: 0;
     max-width: none;
-  }
-  .search-section {
-    /* Espacio para que el botón flotante de "subir arriba" (App.svelte,
-       fixed en la esquina inferior derecha) no tape el botón "+" de la
-       última fila de resultados al scrollear hasta el final. */
-    padding-bottom: 4.5rem;
   }
   .queue-section header {
     display: flex;
@@ -517,16 +472,10 @@
     justify-content: space-between;
     margin-bottom: 0.6rem;
   }
-  .search-section h3 {
-    margin-bottom: 0.6rem;
-  }
-  .search-row {
+  .queue-actions {
     display: flex;
+    align-items: center;
     gap: 0.5rem;
-    margin-bottom: 0.6rem;
-  }
-  .search-row input {
-    flex-grow: 1;
   }
   ul {
     list-style: none;

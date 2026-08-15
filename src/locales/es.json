@@ -184,7 +184,8 @@
     "random": "Aleatorio",
     "repeat": "Repetir",
     "tabs": {
-      "player": "Reproductor"
+      "player": "Reproductor",
+      "search": "Buscar"
     },
     "connection": {
       "title": "Conexión",
@@ -205,13 +206,14 @@
       "remove": "Quitar",
       "clear": "Vaciar cola",
       "clear_confirm": "¿Vaciar toda la cola de MPD?",
+      "shuffle_library": "Mezclar toda la biblioteca",
+      "shuffle_library_confirm": "¿Vaciar la cola y cargar toda la biblioteca de MPD en orden aleatorio?",
       "page": "Página {current} de {total}",
       "prev_page": "Anterior",
       "next_page": "Siguiente",
       "jump_to_current": "Ir a la canción actual"
     },
     "search": {
-      "title": "Buscar en MPD",
       "placeholder": "Buscar en la biblioteca de MPD...",
       "button": "Buscar",
       "add_to_queue": "Agregar a la cola",

@@ -22,6 +22,8 @@
     | 'close'
     | 'arrow-up'
     | 'mpd-remote'
+    | 'shuffle'
+    | 'repeat'
 </script>
 
 <script lang="ts">
@@ -124,5 +126,16 @@
     <rect x="3" y="14" width="6" height="5" rx="1.2" />
     <path d="M6 10.5a8 8 0 0 1 8 8" />
     <path d="M6 6.2a12.3 12.3 0 0 1 12.3 12.3" />
+  {:else if name === 'shuffle'}
+    <path d="M16 3h5v5" />
+    <line x1="4" y1="20" x2="21" y2="3" />
+    <path d="M21 16v5h-5" />
+    <line x1="15" y1="15" x2="21" y2="21" />
+    <line x1="4" y1="4" x2="9" y2="9" />
+  {:else if name === 'repeat'}
+    <path d="M17 1 21 5 17 9" />
+    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+    <path d="M7 23 3 19 7 15" />
+    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
   {/if}
 </svg>
