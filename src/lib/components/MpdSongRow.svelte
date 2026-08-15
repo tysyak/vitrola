@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { _ } from 'svelte-i18n'
+  import Icon from './Icon.svelte'
   import MpdArt from './MpdArt.svelte'
   import type { MpdSong } from '../types'
 
@@ -24,14 +26,15 @@
 </script>
 
 <li class:active>
-  <MpdArt uri={song.file} size={32} />
   {#if onPlay}
-    <button class="track-button" on:click={onPlay}>
-      {label}{#if song.artist} — {song.artist}{/if}
+    <button class="thumb" on:click={onPlay} title={$_('player.play')}>
+      <MpdArt uri={song.file} size={32} />
+      <span class="overlay"><Icon name="play" size={13} /></span>
     </button>
   {:else}
-    <span class="track-button">{label}{#if song.artist} — {song.artist}{/if}</span>
+    <MpdArt uri={song.file} size={32} />
   {/if}
+  <span class="track-button">{label}{#if song.artist} — {song.artist}{/if}</span>
   <span class="format">{formatDuration(song.duration)}</span>
   {#if onAdd}
     <button class="remove-button add-button" on:click={onAdd} title={addTitle}>+</button>
@@ -58,16 +61,40 @@
     font-weight: 600;
   }
   .track-button {
+    display: block;
     flex-grow: 1;
-    text-align: left;
-    background: none;
-    border: none;
     padding: 0.2rem;
     color: var(--text);
-    cursor: pointer;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .thumb {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .thumb .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.15);
+    opacity: 0;
+    transition: opacity 0.1s ease;
+  }
+  .thumb:hover .overlay,
+  .thumb:focus-visible .overlay {
+    opacity: 1;
+    background: rgba(0, 0, 0, 0.35);
   }
   .format {
     opacity: 0.6;
