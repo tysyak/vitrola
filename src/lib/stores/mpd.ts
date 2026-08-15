@@ -1,5 +1,6 @@
 import { listen } from '@tauri-apps/api/event'
 import { get, writable } from 'svelte/store'
+import { pausePlayback } from '../api/audio'
 import {
   disconnectMpd,
   getMpdConnectionState,
@@ -24,6 +25,7 @@ import {
   setMpdConfig,
 } from '../api/mpd'
 import type { MpdConnectionState, MpdSong, MpdStatus } from '../types'
+import { playbackState } from './player'
 
 export const mpdConnectionState = writable<MpdConnectionState>('Disconnected')
 export const mpdStatus = writable<MpdStatus | null>(null)
@@ -93,11 +95,26 @@ export async function refreshAll() {
   mpdQueue.set(queue)
 }
 
+/**
+ * Exclusión mutua con el reproductor local (module de audio local): no
+ * tiene sentido que suenen los dos a la vez. Pausa (no detiene del todo,
+ * para poder retomarlo después) el reproductor local antes de arrancar o
+ * reanudar MPD.
+ */
+async function pauseLocalIfPlaying() {
+  if (get(playbackState) === 'Playing') {
+    await pausePlayback().catch(() => {})
+    playbackState.set('Paused')
+  }
+}
+
 export async function play() {
+  await pauseLocalIfPlaying()
   await mpdPlay()
 }
 
 export async function playId(songId: number) {
+  await pauseLocalIfPlaying()
   await mpdPlayId(songId)
 }
 
@@ -106,6 +123,7 @@ export async function togglePause() {
   if (status?.state === 'Play') {
     await mpdPause()
   } else {
+    await pauseLocalIfPlaying()
     await mpdResume()
   }
 }
