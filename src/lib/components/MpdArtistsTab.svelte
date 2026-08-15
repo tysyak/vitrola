@@ -3,10 +3,8 @@
   import { _ } from 'svelte-i18n'
   import { getMpdArtistSongs, getMpdArtists } from '../api/mpd'
   import { errorKeyFrom } from '../errorMap'
-  import { resolveMpdArtistArt } from '../mpdArtCache'
-  import { addToQueue, clearQueue, play } from '../stores/mpd'
+  import { addToQueue, clearQueue, play, playId } from '../stores/mpd'
   import type { MpdArtistSummary, MpdSong } from '../types'
-  import MpdArt from './MpdArt.svelte'
   import MpdSongRow from './MpdSongRow.svelte'
   import SearchInput from './SearchInput.svelte'
 
@@ -53,6 +51,17 @@
     addToQueue(song.file).catch((err) => (errorKey = errorKeyFrom(err)))
   }
 
+  /** Agrega a la cola actual (sin vaciarla) y salta a reproducirla — mismo criterio que la búsqueda. */
+  async function playSong(song: MpdSong) {
+    errorKey = null
+    try {
+      const id = await addToQueue(song.file)
+      await playId(id)
+    } catch (err) {
+      errorKey = errorKeyFrom(err)
+    }
+  }
+
   async function playAll() {
     errorKey = null
     try {
@@ -84,7 +93,12 @@
   {:else}
     <ul>
       {#each artistSongs as song (song.file)}
-        <MpdSongRow {song} onAdd={() => addSong(song)} addTitle={$_('mpd.search.add_to_queue')} />
+        <MpdSongRow
+          {song}
+          onPlay={() => playSong(song)}
+          onAdd={() => addSong(song)}
+          addTitle={$_('mpd.search.add_to_queue')}
+        />
       {/each}
     </ul>
   {/if}
@@ -100,15 +114,7 @@
     <div class="grid">
       {#each filteredArtists as artist (artist.name)}
         <button class="card" on:click={() => openArtist(artist)}>
-          {#await resolveMpdArtistArt(artist.name)}
-            <div class="cover empty"></div>
-          {:then sampleUri}
-            {#if sampleUri}
-              <MpdArt uri={sampleUri} fill circle />
-            {:else}
-              <div class="cover empty"></div>
-            {/if}
-          {/await}
+          <div class="cover empty"></div>
           <strong class="title" title={artist.name}>{artist.name}</strong>
           <span class="subtitle">{$_('artists.track_count', { values: { count: artist.song_count } })}</span>
         </button>
