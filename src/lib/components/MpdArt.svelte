@@ -1,6 +1,5 @@
 <script lang="ts">
   import { convertFileSrc } from '@tauri-apps/api/core'
-  import { onMount } from 'svelte'
   import { resolveMpdArt } from '../mpdArtCache'
 
   /** URI de MPD (relativo a su `music_directory`), no un path local. */
@@ -14,10 +13,23 @@
   let path: string | null = null
   let loaded = false
 
-  onMount(async () => {
-    path = await resolveMpdArt(uri)
-    loaded = true
-  })
+  // Reactivo (no `onMount`): esta misma instancia se reutiliza para el
+  // "sonando ahora" de MPD, donde `uri` cambia con cada canción sin que
+  // el componente se desmonte — un `onMount` solo correría una vez y la
+  // carátula quedaría pegada a la primera canción mostrada. La guarda
+  // `uri === requested` evita que una resolución vieja (si el usuario
+  // salta de canción rápido) pise el resultado de una más nueva.
+  $: {
+    loaded = false
+    path = null
+    const requested = uri
+    resolveMpdArt(requested).then((resolved) => {
+      if (uri === requested) {
+        path = resolved
+        loaded = true
+      }
+    })
+  }
 </script>
 
 <div
