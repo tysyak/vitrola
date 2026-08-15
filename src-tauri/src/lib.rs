@@ -3,6 +3,7 @@ pub mod commands;
 pub mod db;
 pub mod error;
 pub mod importer;
+pub mod mpd;
 pub mod path_router;
 pub mod state;
 pub mod sync;
@@ -39,7 +40,7 @@ pub fn run() {
       let config_path = app.path().app_config_dir()?.join("config.toml");
       let config = AppConfig::load_or_create(&config_path)?;
 
-      app.manage(AppState::new(conn, config)?);
+      app.manage(AppState::new(conn, config, app.handle().clone())?);
 
       // Restaura el volumen guardado en la sesión anterior (module 11:
       // `app_settings` es donde se persisten preferencias de usuario
@@ -59,6 +60,15 @@ pub fn run() {
       if let Some(device_id) = db::queries::get_setting(&state.db(), "output_device")? {
         state.audio.set_output_device(Some(device_id));
       }
+
+      // La conexión MPD configurada (module MPD) ya NO se restaura acá al
+      // arrancar la app entera: hacerlo en este punto competía con Tauri
+      // terminando de crear la ventana/WebView (el hilo de `MpdClient`
+      // conecta y emite el primer `status`/cola casi de inmediato, y esa
+      // carrera contra la creación de la ventana la dejaba sin pintar
+      // nada). Ahora se conecta recién cuando el usuario entra a la
+      // sección MPD (ver `ensure_mpd_connected` / `Mpd.svelte`), momento en
+      // el que la ventana ya está completamente creada e interactiva.
 
       // Servicio MPRIS (D-Bus): expone lo que está sonando al widget de
       // medios del escritorio/playerctl/teclas multimedia. Corre en su
@@ -132,6 +142,36 @@ pub fn run() {
       commands::playlist_commands::reorder_playlist_items,
       commands::playlist_commands::set_playlist_tags,
       commands::playlist_commands::delete_playlist,
+      commands::mpd_commands::get_mpd_config,
+      commands::mpd_commands::set_mpd_config,
+      commands::mpd_commands::disconnect_mpd,
+      commands::mpd_commands::get_mpd_connection_state,
+      commands::mpd_commands::get_mpd_status,
+      commands::mpd_commands::get_mpd_current_song,
+      commands::mpd_commands::get_mpd_queue,
+      commands::mpd_commands::mpd_play,
+      commands::mpd_commands::mpd_play_id,
+      commands::mpd_commands::mpd_pause,
+      commands::mpd_commands::mpd_resume,
+      commands::mpd_commands::mpd_stop,
+      commands::mpd_commands::mpd_next,
+      commands::mpd_commands::mpd_previous,
+      commands::mpd_commands::mpd_seek,
+      commands::mpd_commands::mpd_set_volume,
+      commands::mpd_commands::mpd_set_random,
+      commands::mpd_commands::mpd_set_repeat,
+      commands::mpd_commands::mpd_search,
+      commands::mpd_commands::mpd_add_to_queue,
+      commands::mpd_commands::mpd_remove_from_queue,
+      commands::mpd_commands::mpd_clear_queue,
+      commands::mpd_commands::mpd_add_all,
+      commands::mpd_commands::mpd_shuffle,
+      commands::mpd_commands::get_mpd_art,
+      commands::mpd_commands::get_mpd_albums,
+      commands::mpd_commands::get_mpd_artists,
+      commands::mpd_commands::get_mpd_album_songs,
+      commands::mpd_commands::get_mpd_artist_songs,
+      commands::mpd_commands::ensure_mpd_connected,
     ])
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

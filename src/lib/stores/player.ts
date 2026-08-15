@@ -13,7 +13,9 @@ import {
   setVolume as apiSetVolume,
   stopPlayback,
 } from '../api/audio'
+import { mpdPause } from '../api/mpd'
 import type { PlaybackState, Track } from '../types'
+import { mpdStatus } from './mpd'
 import * as queueStore from './queue'
 
 export const currentTrack = writable<Track | null>(null)
@@ -120,7 +122,19 @@ function startPolling() {
   rafHandle = requestAnimationFrame(tick)
 }
 
+/**
+ * Exclusión mutua con MPD (module MPD): no tiene sentido que suenen los
+ * dos a la vez. Pausa (no detiene del todo) MPD antes de arrancar o
+ * reanudar la reproducción local.
+ */
+async function pauseMpdIfPlaying() {
+  if (get(mpdStatus)?.state === 'Play') {
+    await mpdPause().catch(() => {})
+  }
+}
+
 async function playInternal(track: Track) {
+  await pauseMpdIfPlaying()
   currentTrack.set(track)
   // El backend decodifica en streaming (arranca casi al instante), pero
   // abrir+sondear el contenedor sigue tomando un instante — este estado
@@ -160,6 +174,7 @@ export async function togglePause() {
     await pausePlayback()
     playbackState.set('Paused')
   } else if (state === 'Paused') {
+    await pauseMpdIfPlaying()
     await resumePlayback()
     playbackState.set('Playing')
   }

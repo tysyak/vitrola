@@ -12,6 +12,7 @@ export type ViewName =
   | 'youtube'
   | 'playlists'
   | 'playlist-detail'
+  | 'mpd'
   | 'settings'
 
 export const currentView = writable<ViewName>('library')

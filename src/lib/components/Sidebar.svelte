@@ -64,6 +64,10 @@
       <Icon name="devices" />
       {$_('menu.devices')}
     </button>
+    <button class:active={isActive('mpd')} on:click={() => go('mpd')}>
+      <Icon name="mpd-remote" />
+      {$_('menu.mpd')}
+    </button>
   </div>
 
   <div class="spacer"></div>

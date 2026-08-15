@@ -14,9 +14,20 @@
     togglePause,
     volume,
   } from '../stores/player'
+  import {
+    mpdCurrentSong,
+    mpdStatus,
+    next as mpdNext,
+    previous as mpdPrevious,
+    seek as mpdSeek,
+    setVolume as mpdSetVolume,
+    stop as mpdStop,
+    togglePause as mpdTogglePause,
+  } from '../stores/mpd'
   import { hasNextTrack, hasPreviousTrack } from '../stores/queue'
   import { coverArtSrc } from '../coverArt'
   import Icon from './Icon.svelte'
+  import MpdArt from './MpdArt.svelte'
 
   let canvas: HTMLCanvasElement
   let ctx: CanvasRenderingContext2D | null = null
@@ -73,66 +84,121 @@
   function handleSeekCommit(event: Event) {
     const value = Number((event.currentTarget as HTMLInputElement).value)
     seeking = false
-    void seekTo(value)
+    if (activeSource === 'mpd') void mpdSeek(value)
+    else void seekTo(value)
   }
 
-  $: duration = $currentTrack?.duration_seconds ?? 0
-  $: displayedPosition = seeking ? seekValue : $position
   $: cover = coverArtSrc($currentTrack?.cover_art_path)
 
-  // Recuerda el último volumen distinto de 0 para poder restaurarlo con un
-  // solo clic en el ícono de silenciar, en vez de dejar al usuario tener
-  // que arrastrar la barra de nuevo desde 0.
-  let lastNonZeroVolume = 1
-  $: if ($volume > 0) lastNonZeroVolume = $volume
+  /**
+   * Cuál de los dos reproductores manda en la barra global. Con la
+   * exclusión mutua (stores/player.ts ↔ stores/mpd.ts) como mucho uno de
+   * los dos suena a la vez; el que "perdió" queda pausado con su
+   * pista/canción todavía puesta, así que se prioriza el que realmente
+   * está sonando y recién después el que quedó cargado.
+   */
+  $: activeSource =
+    $playbackState === 'Playing' || $playbackState === 'Loading'
+      ? 'local'
+      : $mpdStatus?.state === 'Play'
+        ? 'mpd'
+        : $currentTrack
+          ? 'local'
+          : $mpdCurrentSong
+            ? 'mpd'
+            : null
+
+  $: displayTitle =
+    activeSource === 'mpd' ? ($mpdCurrentSong?.title ?? $mpdCurrentSong?.file ?? '') : ($currentTrack?.title ?? '')
+  $: displayArtist = activeSource === 'mpd' ? ($mpdCurrentSong?.artist ?? null) : ($currentTrack?.artist_name ?? null)
+  $: duration = activeSource === 'mpd' ? ($mpdStatus?.duration ?? 0) : ($currentTrack?.duration_seconds ?? 0)
+  $: displayedPosition = seeking ? seekValue : activeSource === 'mpd' ? ($mpdStatus?.elapsed ?? 0) : $position
+  $: isPlaying = activeSource === 'mpd' ? $mpdStatus?.state === 'Play' : $playbackState === 'Playing'
+  $: isLoading = activeSource === 'local' && $playbackState === 'Loading'
+  $: canGoPrevious = activeSource === 'mpd' ? true : activeSource === 'local' ? $hasPreviousTrack : false
+  $: canGoNext = activeSource === 'mpd' ? true : activeSource === 'local' ? $hasNextTrack : false
+  $: canPlayPause = activeSource !== null
+  $: canStop = activeSource !== null
+
+  function handlePlayPause() {
+    if (activeSource === 'mpd') void mpdTogglePause()
+    else void togglePause()
+  }
+  function handleNext() {
+    if (activeSource === 'mpd') void mpdNext()
+    else void playNext()
+  }
+  function handlePrevious() {
+    if (activeSource === 'mpd') void mpdPrevious()
+    else void playPrevious()
+  }
+  function handleStop() {
+    if (activeSource === 'mpd') void mpdStop()
+    else void stopTrack()
+  }
+
+  // Volumen unificado en 0..100 para mostrar (MPD ya usa esa escala; lo
+  // local es un float 0..1) — se recuerda el último valor distinto de 0
+  // para poder restaurarlo con un clic en el ícono de silenciar.
+  $: displayVolumePercent = activeSource === 'mpd' ? ($mpdStatus?.volume ?? 0) : Math.round($volume * 100)
+  let lastNonZeroVolumePercent = 100
+  $: if (displayVolumePercent > 0) lastNonZeroVolumePercent = displayVolumePercent
 
   function handleVolumeInput(event: Event) {
     const value = Number((event.currentTarget as HTMLInputElement).value)
-    void setVolume(value / 100)
+    if (activeSource === 'mpd') void mpdSetVolume(value)
+    else void setVolume(value / 100)
   }
 
   function toggleMute() {
-    void setVolume($volume > 0 ? 0 : lastNonZeroVolume || 1)
+    const target = displayVolumePercent > 0 ? 0 : lastNonZeroVolumePercent || 100
+    if (activeSource === 'mpd') void mpdSetVolume(target)
+    else void setVolume(target / 100)
   }
 </script>
 
 <header>
   <div class="controls">
-    <button on:click={playPrevious} disabled={!$hasPreviousTrack} title={$_('player.previous')}>
+    <button on:click={handlePrevious} disabled={!canGoPrevious} title={$_('player.previous')}>
       <Icon name="previous" />
     </button>
-    {#if $playbackState === 'Loading'}
+    {#if isLoading}
       <span class="loading-dot" title={$_('player.loading')}></span>
     {:else}
       <button
         class="play-pause"
-        on:click={togglePause}
-        disabled={!$currentTrack}
-        title={$playbackState === 'Playing' ? $_('player.pause') : $_('player.play')}
+        on:click={handlePlayPause}
+        disabled={!canPlayPause}
+        title={isPlaying ? $_('player.pause') : $_('player.play')}
       >
-        <Icon name={$playbackState === 'Playing' ? 'pause' : 'play'} size={20} />
+        <Icon name={isPlaying ? 'pause' : 'play'} size={20} />
       </button>
     {/if}
-    <button on:click={playNext} disabled={!$hasNextTrack} title={$_('player.next')}>
+    <button on:click={handleNext} disabled={!canGoNext} title={$_('player.next')}>
       <Icon name="next" />
     </button>
-    <button on:click={stopTrack} disabled={!$currentTrack} title={$_('player.stop')}>
+    <button on:click={handleStop} disabled={!canStop} title={$_('player.stop')}>
       <Icon name="stop" />
     </button>
   </div>
 
   <div class="now-playing">
-    <div class="art" class:empty={!cover}>
-      {#if cover}
-        <img src={cover} alt="" />
-      {/if}
-    </div>
+    {#if activeSource === 'mpd' && $mpdCurrentSong}
+      <MpdArt uri={$mpdCurrentSong.file} size={34} />
+    {:else}
+      <div class="art" class:empty={!cover}>
+        {#if cover}
+          <img src={cover} alt="" />
+        {/if}
+      </div>
+    {/if}
     <div class="track-info">
-      {#if $currentTrack}
+      {#if activeSource}
         <div class="title-row">
-          <strong title={$currentTrack.title}>{$currentTrack.title}</strong>
-          {#if $currentTrack.artist_name}
-            <span class="artist"> — {$currentTrack.artist_name}</span>
+          {#if activeSource === 'mpd'}<span class="source-badge">{$_('mpd.title')}</span>{/if}
+          <strong title={displayTitle}>{displayTitle}</strong>
+          {#if displayArtist}
+            <span class="artist"> — {displayArtist}</span>
           {/if}
         </div>
         <div class="progress">
@@ -159,16 +225,9 @@
 
   <div class="volume">
     <button on:click={toggleMute} title={$_('player.volume')}>
-      <Icon name={$volume === 0 ? 'volume-mute' : 'volume'} size={16} />
+      <Icon name={displayVolumePercent === 0 ? 'volume-mute' : 'volume'} size={16} />
     </button>
-    <input
-      type="range"
-      min="0"
-      max="100"
-      step="1"
-      value={Math.round($volume * 100)}
-      on:input={handleVolumeInput}
-    />
+    <input type="range" min="0" max="100" step="1" value={displayVolumePercent} on:input={handleVolumeInput} />
   </div>
 </header>
 
@@ -279,6 +338,18 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     margin-bottom: 0.15rem;
+  }
+  .source-badge {
+    display: inline-block;
+    font-size: 0.65em;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    padding: 0.1rem 0.4rem;
+    margin-right: 0.4rem;
+    border-radius: 4px;
+    background: var(--accent-bg);
+    color: var(--accent);
+    vertical-align: middle;
   }
   .artist {
     opacity: 0.7;

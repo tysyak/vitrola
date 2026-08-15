@@ -14,7 +14,47 @@ Sistema de escritorio de alto rendimiento para gestión de bibliotecas musicales
   <img src="docs/screenshots/settings.png" width="45%" alt="Ajustes: tema, dispositivo de salida y editor de plantillas de rutas" />
 </p>
 
-## Requisitos
+## Instalación
+
+Los instalables de cada release están en la [página de releases](https://github.com/tysyak/vitrola/releases/latest).
+
+### Arch Linux
+
+```bash
+sudo pacman -U vitrola-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+### Debian / Ubuntu
+
+```bash
+sudo apt install ./vitrola_0.1.0_amd64.deb
+```
+
+### Fedora
+
+```bash
+sudo dnf install ./vitrola-0.1.0-1.x86_64.rpm
+```
+
+### AppImage (cualquier distro)
+
+```bash
+chmod +x vitrola_0.1.0_amd64.AppImage
+./vitrola_0.1.0_amd64.AppImage
+```
+
+No requiere instalación ni privilegios de root. Si el sistema no tiene FUSE
+(algunas distros minimalistas o contenedores), instala `libfuse2`
+(`sudo apt install libfuse2` en Debian/Ubuntu) o corré el AppImage con
+`--appimage-extract-and-run`.
+
+### Windows
+
+Descarga `vitrola_0.1.0_x64-setup.exe` (instalador NSIS, recomendado para uso
+normal) o `vitrola_0.1.0_x64_en-US.msi` (útil para despliegue vía GPO/empresa)
+y ejecutalo.
+
+## Requisitos (compilar desde código fuente)
 
 - Node.js 20+ y npm
 - Rust estable (`rustup`) y las dependencias nativas de Tauri v2 para Linux (WebKit2GTK 4.1, GTK3, `libmtp`)
