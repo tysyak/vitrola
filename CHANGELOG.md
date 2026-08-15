@@ -6,6 +6,52 @@ archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.2.0] - 2026-08-15
+
+Control remoto de MPD (module 12): sección paralela y autocontenida
+para controlar un servidor MPD externo, sin duplicar su biblioteca ni
+su cola en SQLite.
+
+### Añadido
+
+- Protocolo propio de MPD sobre `TcpStream` (`src-tauri/src/mpd/`), en
+  un hilo dedicado con reconexión automática y push de estado vía el
+  comando `idle` (eventos `vitrola://mpd-*`) en vez de polling.
+- Transporte completo, volumen, aleatorio/repetir y cola en vivo
+  (reproducir/quitar/vaciar), con paginado real en vez de cargar la
+  cola entera de una.
+- Búsqueda de MPD en su propia pestaña, con "agregar a la cola" y
+  "reproducir ya" (sin vaciar la cola actual).
+- Navegación por Álbumes y Artistas de MPD, agrupando en una sola
+  tarjeta los álbumes con pistas acreditadas a distintos artistas
+  (compilaciones, colaboraciones).
+- Carátulas de MPD (embebida o de carpeta, `readpicture`/`albumart`)
+  cacheadas en disco.
+- Botón para mezclar toda la biblioteca de MPD en la cola en un solo
+  comando (`add ""` + `shuffle`).
+- Reproducir con un botón sobre la miniatura en las filas de canción de
+  MPD, igual que en biblioteca local/YouTube.
+- Barra superior unificada: muestra el reproductor local o MPD según
+  cuál esté sonando, con un distintivo "MPD", y exclusión mutua entre
+  ambos (reproducir uno pausa el otro).
+
+### Corregido
+
+- Deadlock de mutex que congelaba toda la ventana sin excepción al
+  conectar con una configuración de MPD guardada: un `if let` sobre
+  `state.db()` extendía la vida del `MutexGuard` a todo su cuerpo
+  (extensión de temporales de Rust), que volvía a pedir el mismo lock
+  en el mismo hilo. Se audita y convierte a `async` el resto de los
+  comandos síncronos que tocaban la base de datos, ya que corren sobre
+  el hilo principal de GTK/ventana.
+- Bugs de escala encontrados contra una biblioteca MPD real (1832
+  canciones): clave duplicada en la grilla de álbumes, agotamiento de
+  conexiones de MPD por carátulas sin límite de concurrencia, y
+  payloads de eventos de cola demasiado grandes para el WebView.
+- La carátula de "sonando ahora" de MPD no se actualizaba al cambiar de
+  canción sin recargar la pantalla (resolución de carátula atada a
+  `onMount` en vez de reactiva al `uri`).
+
 ## [0.1.0] - 2026-08-12
 
 Primera versión empaquetada del proyecto: biblioteca musical local con

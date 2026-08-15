@@ -1,6 +1,6 @@
 [package]
 name = "vitrola"
-version = "0.1.0"
+version = "0.2.0"
 description = "Sistema de Sincronización de Audio Hi-Fi y Gestor de Biblioteca"
 authors = ["Cristian Romero Andrade"]
 license = "MIT"
