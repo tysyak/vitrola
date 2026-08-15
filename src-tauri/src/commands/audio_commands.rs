@@ -100,7 +100,7 @@ pub fn get_volume(state: State<AppState>) -> f32 {
 /// restaure la próxima vez que arranque la app (mismo patrón que
 /// locale/theme en `settings_commands`).
 #[tauri::command]
-pub fn set_volume(state: State<AppState>, volume: f32) -> Result<(), AppError> {
+pub async fn set_volume(state: State<'_, AppState>, volume: f32) -> Result<(), AppError> {
     state.audio.set_volume(volume);
     queries::set_setting(&state.db(), "volume", &state.audio.volume().to_string())?;
     Ok(())
@@ -127,7 +127,10 @@ pub fn get_output_device(state: State<AppState>) -> Option<String> {
 /// una pista sonando, el cambio se aplica de inmediato (ver
 /// `AudioPlayer::set_output_device`).
 #[tauri::command]
-pub fn set_output_device(state: State<AppState>, device_id: Option<String>) -> Result<(), AppError> {
+pub async fn set_output_device(
+    state: State<'_, AppState>,
+    device_id: Option<String>,
+) -> Result<(), AppError> {
     state.audio.set_output_device(device_id.clone());
     match device_id {
         Some(id) => queries::set_setting(&state.db(), "output_device", &id)?,

@@ -106,7 +106,7 @@ pub async fn download_youtube_track(
 }
 
 #[tauri::command]
-pub fn get_youtube_tracks(state: State<AppState>) -> Result<Vec<Track>, AppError> {
+pub async fn get_youtube_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, AppError> {
     Ok(queries::list_youtube_tracks(&state.db())?)
 }
 
@@ -126,7 +126,7 @@ pub fn get_youtube_download_dir(state: State<AppState>) -> Result<String, AppErr
 /// falla si los archivos ya no están en disco (borrado manual, caché
 /// limpiada por el usuario) — solo se preocupa de que la fila desaparezca.
 #[tauri::command]
-pub fn delete_youtube_track(state: State<AppState>, id: i64) -> Result<(), AppError> {
+pub async fn delete_youtube_track(state: State<'_, AppState>, id: i64) -> Result<(), AppError> {
     if let Some((local_cache_path, thumbnail_path)) =
         queries::get_youtube_track_cache_paths(&state.db(), id)?
     {
@@ -156,11 +156,18 @@ pub async fn check_youtube_track_availability(state: State<'_, AppState>, id: i6
 }
 
 #[tauri::command]
-pub fn get_video_tags(state: State<AppState>, video_id: String) -> Result<Vec<String>, AppError> {
+pub async fn get_video_tags(
+    state: State<'_, AppState>,
+    video_id: String,
+) -> Result<Vec<String>, AppError> {
     Ok(queries::get_video_tags(&state.db(), &video_id)?)
 }
 
 #[tauri::command]
-pub fn set_video_tags(state: State<AppState>, video_id: String, tags: Vec<String>) -> Result<(), AppError> {
+pub async fn set_video_tags(
+    state: State<'_, AppState>,
+    video_id: String,
+    tags: Vec<String>,
+) -> Result<(), AppError> {
     Ok(queries::set_video_tags(&state.db(), &video_id, &tags)?)
 }

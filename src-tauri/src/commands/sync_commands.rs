@@ -7,7 +7,7 @@ use crate::state::AppState;
 use crate::sync::{plan_device_sync, SyncPlanEntry};
 
 #[tauri::command]
-pub fn list_sync_targets(state: State<AppState>) -> Result<Vec<Device>, AppError> {
+pub async fn list_sync_targets(state: State<'_, AppState>) -> Result<Vec<Device>, AppError> {
     Ok(queries::list_devices(&state.db())?)
 }
 
@@ -15,8 +15,8 @@ pub fn list_sync_targets(state: State<AppState>) -> Result<Vec<Device>, AppError
 /// dispositivo y cuáles necesitarían (re)sincronizarse. No requiere el
 /// dispositivo conectado — compara hashes en la base de datos.
 #[tauri::command]
-pub fn preview_sync_plan(
-    state: State<AppState>,
+pub async fn preview_sync_plan(
+    state: State<'_, AppState>,
     device_id: i64,
 ) -> Result<Vec<SyncPlanEntry>, AppError> {
     Ok(plan_device_sync(&state.db(), device_id)?)

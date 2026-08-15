@@ -54,28 +54,31 @@ pub async fn import_library(
 }
 
 #[tauri::command]
-pub fn get_tracks(state: State<AppState>) -> Result<Vec<Track>, AppError> {
+pub async fn get_tracks(state: State<'_, AppState>) -> Result<Vec<Track>, AppError> {
     Ok(queries::list_tracks(&state.db())?)
 }
 
 #[tauri::command]
-pub fn get_albums(state: State<AppState>) -> Result<Vec<AlbumSummary>, AppError> {
+pub async fn get_albums(state: State<'_, AppState>) -> Result<Vec<AlbumSummary>, AppError> {
     Ok(queries::list_albums_with_details(&state.db())?)
 }
 
 #[tauri::command]
-pub fn get_artists(state: State<AppState>) -> Result<Vec<ArtistSummary>, AppError> {
+pub async fn get_artists(state: State<'_, AppState>) -> Result<Vec<ArtistSummary>, AppError> {
     Ok(queries::list_artists_with_details(&state.db())?)
 }
 
 #[tauri::command]
-pub fn get_tracks_by_album(state: State<AppState>, title: String) -> Result<Vec<Track>, AppError> {
+pub async fn get_tracks_by_album(
+    state: State<'_, AppState>,
+    title: String,
+) -> Result<Vec<Track>, AppError> {
     Ok(queries::list_tracks_by_album(&state.db(), &title)?)
 }
 
 #[tauri::command]
-pub fn get_tracks_by_artist(
-    state: State<AppState>,
+pub async fn get_tracks_by_artist(
+    state: State<'_, AppState>,
     artist_id: i64,
 ) -> Result<Vec<Track>, AppError> {
     Ok(queries::list_tracks_by_artist(&state.db(), artist_id)?)
