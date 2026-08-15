@@ -78,6 +78,8 @@ enum MpdCommand {
     AddToQueue(String, Reply<u32>),
     RemoveFromQueue(u32, Reply<()>),
     ClearQueue(Reply<()>),
+    AddAll(Reply<()>),
+    Shuffle(Reply<()>),
     ListAlbums(Reply<Vec<MpdAlbumSummary>>),
     ListArtists(Reply<Vec<MpdArtistSummary>>),
     SongsByAlbum(String, Reply<Vec<MpdSong>>),
@@ -219,6 +221,17 @@ impl MpdClient {
         self.call(MpdCommand::ClearQueue).await
     }
 
+    /// Agrega toda la biblioteca de MPD a la cola en un solo comando
+    /// (`add ""` — URI vacía es la raíz, recursivo), equivalente a `mpc
+    /// listall | mpc add` pero sin ida y vuelta por canción.
+    pub async fn add_all(&self) -> Result<(), MpdError> {
+        self.call(MpdCommand::AddAll).await
+    }
+
+    pub async fn shuffle(&self) -> Result<(), MpdError> {
+        self.call(MpdCommand::Shuffle).await
+    }
+
     pub async fn list_albums(&self) -> Result<Vec<MpdAlbumSummary>, MpdError> {
         self.call(MpdCommand::ListAlbums).await
     }
@@ -298,6 +311,12 @@ fn reply_not_connected(cmd: MpdCommand) {
             let _ = reply.send(Err(MpdError::NotConnected));
         }
         MpdCommand::ClearQueue(reply) => {
+            let _ = reply.send(Err(MpdError::NotConnected));
+        }
+        MpdCommand::AddAll(reply) => {
+            let _ = reply.send(Err(MpdError::NotConnected));
+        }
+        MpdCommand::Shuffle(reply) => {
             let _ = reply.send(Err(MpdError::NotConnected));
         }
         MpdCommand::ListAlbums(reply) => {
@@ -587,6 +606,10 @@ fn execute_command(cmd: MpdCommand, reader: &mut BufReader<TcpStream>) -> bool {
             run!(send_and_read(reader, &format!("deleteid {id}")).map(|_| ()), reply)
         }
         MpdCommand::ClearQueue(reply) => run!(send_and_read(reader, "clear").map(|_| ()), reply),
+        MpdCommand::AddAll(reply) => {
+            run!(send_and_read(reader, &format!("add {}", protocol::quote_arg(""))).map(|_| ()), reply)
+        }
+        MpdCommand::Shuffle(reply) => run!(send_and_read(reader, "shuffle").map(|_| ()), reply),
         MpdCommand::ListAlbums(reply) => run!(fetch_albums(reader), reply),
         MpdCommand::ListArtists(reply) => run!(fetch_artists(reader), reply),
         MpdCommand::SongsByAlbum(album, reply) => {

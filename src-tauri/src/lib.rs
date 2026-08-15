@@ -164,6 +164,8 @@ pub fn run() {
       commands::mpd_commands::mpd_add_to_queue,
       commands::mpd_commands::mpd_remove_from_queue,
       commands::mpd_commands::mpd_clear_queue,
+      commands::mpd_commands::mpd_add_all,
+      commands::mpd_commands::mpd_shuffle,
       commands::mpd_commands::get_mpd_art,
       commands::mpd_commands::get_mpd_albums,
       commands::mpd_commands::get_mpd_artists,

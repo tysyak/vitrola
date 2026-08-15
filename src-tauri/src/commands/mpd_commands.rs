@@ -183,6 +183,18 @@ pub async fn mpd_clear_queue(state: State<'_, AppState>) -> Result<(), AppError>
     Ok(state.mpd.clear_queue().await?)
 }
 
+/// Agrega toda la biblioteca de MPD a la cola (equivalente a `mpc listall
+/// | mpc add`, en un solo comando del lado de MPD).
+#[tauri::command]
+pub async fn mpd_add_all(state: State<'_, AppState>) -> Result<(), AppError> {
+    Ok(state.mpd.add_all().await?)
+}
+
+#[tauri::command]
+pub async fn mpd_shuffle(state: State<'_, AppState>) -> Result<(), AppError> {
+    Ok(state.mpd.shuffle().await?)
+}
+
 /// Carátula de `uri` (embebida en el archivo, o de carpeta como respaldo
 /// — ver `mpd::art`), cacheada en disco. `None` si no hay conexión
 /// configurada o la canción no tiene carátula; ninguno de los dos casos

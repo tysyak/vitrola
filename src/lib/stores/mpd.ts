@@ -7,6 +7,7 @@ import {
   getMpdCurrentSong,
   getMpdQueue,
   getMpdStatus,
+  mpdAddAll,
   mpdAddToQueue,
   mpdClearQueue,
   mpdNext,
@@ -21,6 +22,7 @@ import {
   mpdSetRandom,
   mpdSetRepeat,
   mpdSetVolume,
+  mpdShuffle,
   mpdStop,
   setMpdConfig,
 } from '../api/mpd'
@@ -172,4 +174,11 @@ export async function removeFromQueue(songId: number) {
 
 export async function clearQueue() {
   await mpdClearQueue()
+}
+
+/** Vacía la cola, carga toda la biblioteca de MPD y la mezcla — equivalente a `mpc clear; mpc listall | mpc add; mpc shuffle`. */
+export async function shuffleLibrary() {
+  await mpdClearQueue()
+  await mpdAddAll()
+  await mpdShuffle()
 }
