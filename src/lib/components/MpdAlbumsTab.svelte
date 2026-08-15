@@ -3,8 +3,10 @@
   import { _ } from 'svelte-i18n'
   import { getMpdAlbumSongs, getMpdAlbums } from '../api/mpd'
   import { errorKeyFrom } from '../errorMap'
+  import { resolveMpdAlbumArt } from '../mpdArtCache'
   import { addToQueue, clearQueue, play } from '../stores/mpd'
   import type { MpdAlbumSummary, MpdSong } from '../types'
+  import MpdArt from './MpdArt.svelte'
   import MpdSongRow from './MpdSongRow.svelte'
   import SearchInput from './SearchInput.svelte'
 
@@ -101,7 +103,15 @@
     <div class="grid">
       {#each filteredAlbums as album (`${album.title}-${album.artist ?? ''}`)}
         <button class="card" on:click={() => openAlbum(album)}>
-          <div class="cover empty"></div>
+          {#await resolveMpdAlbumArt(album.title)}
+            <div class="cover empty"></div>
+          {:then sampleUri}
+            {#if sampleUri}
+              <MpdArt uri={sampleUri} fill />
+            {:else}
+              <div class="cover empty"></div>
+            {/if}
+          {/await}
           <strong class="title" title={album.title}>{album.title}</strong>
           <span class="subtitle" title={album.artist ?? ''}>{album.artist ?? '—'}</span>
         </button>

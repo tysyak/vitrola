@@ -3,8 +3,10 @@
   import { _ } from 'svelte-i18n'
   import { getMpdArtistSongs, getMpdArtists } from '../api/mpd'
   import { errorKeyFrom } from '../errorMap'
+  import { resolveMpdArtistArt } from '../mpdArtCache'
   import { addToQueue, clearQueue, play } from '../stores/mpd'
   import type { MpdArtistSummary, MpdSong } from '../types'
+  import MpdArt from './MpdArt.svelte'
   import MpdSongRow from './MpdSongRow.svelte'
   import SearchInput from './SearchInput.svelte'
 
@@ -98,7 +100,15 @@
     <div class="grid">
       {#each filteredArtists as artist (artist.name)}
         <button class="card" on:click={() => openArtist(artist)}>
-          <div class="cover empty"></div>
+          {#await resolveMpdArtistArt(artist.name)}
+            <div class="cover empty"></div>
+          {:then sampleUri}
+            {#if sampleUri}
+              <MpdArt uri={sampleUri} fill circle />
+            {:else}
+              <div class="cover empty"></div>
+            {/if}
+          {/await}
           <strong class="title" title={artist.name}>{artist.name}</strong>
           <span class="subtitle">{$_('artists.track_count', { values: { count: artist.song_count } })}</span>
         </button>
