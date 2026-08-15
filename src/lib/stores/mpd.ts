@@ -162,8 +162,8 @@ export async function search(query: string): Promise<MpdSong[]> {
   return mpdSearch(query)
 }
 
-export async function addToQueue(uri: string) {
-  await mpdAddToQueue(uri)
+export async function addToQueue(uri: string): Promise<number> {
+  return mpdAddToQueue(uri)
 }
 
 export async function removeFromQueue(songId: number) {

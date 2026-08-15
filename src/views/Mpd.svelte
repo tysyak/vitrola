@@ -108,7 +108,21 @@
   }
 
   function handleAddToQueue(song: MpdSong) {
-    void guarded(() => addToQueue(song.file))
+    void guarded(async () => {
+      await addToQueue(song.file)
+    })
+  }
+
+  /**
+   * "Reproducir ya" de un resultado de búsqueda: agrega a la cola actual
+   * (sin vaciarla — a diferencia de "reproducir todo" de álbum/artista,
+   * acá el usuario solo quiere escuchar esta canción) y salta a ella.
+   */
+  function handlePlaySearchResult(song: MpdSong) {
+    void guarded(async () => {
+      const id = await addToQueue(song.file)
+      await playId(id)
+    })
   }
 
   function handleClearQueue() {
@@ -325,7 +339,12 @@
       {:else}
         <ul>
           {#each searchResults as song (song.file)}
-            <MpdSongRow {song} onAdd={() => handleAddToQueue(song)} addTitle={$_('mpd.search.add_to_queue')} />
+            <MpdSongRow
+              {song}
+              onPlay={() => handlePlaySearchResult(song)}
+              onAdd={() => handleAddToQueue(song)}
+              addTitle={$_('mpd.search.add_to_queue')}
+            />
           {/each}
         </ul>
       {/if}
@@ -471,6 +490,12 @@
   .search-section {
     padding: 0;
     max-width: none;
+  }
+  .search-section {
+    /* Espacio para que el botón flotante de "subir arriba" (App.svelte,
+       fixed en la esquina inferior derecha) no tape el botón "+" de la
+       última fila de resultados al scrollear hasta el final. */
+    padding-bottom: 4.5rem;
   }
   .queue-section header {
     display: flex;
