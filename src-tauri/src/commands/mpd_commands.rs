@@ -23,11 +23,18 @@ pub struct MpdConfigView {
 /// Idempotente: si ya hay una config activa en `MpdClient` (venga de acá o
 /// de un `set_mpd_config` explícito), no hace nada.
 #[tauri::command]
-pub fn ensure_mpd_connected(state: State<AppState>) -> Result<(), AppError> {
+pub async fn ensure_mpd_connected(state: State<'_, AppState>) -> Result<(), AppError> {
     if state.mpd.connection_config().is_some() {
         return Ok(());
     }
-    if let Some(host) = queries::get_setting(&state.db(), "mpd_host")? {
+    // No fusionar en `if let Some(host) = queries::get_setting(&state.db(), ...)`:
+    // el `MutexGuard` de `state.db()` como scrutinee de un `if let` vive
+    // durante todo el cuerpo del if (extensión de temporales de Rust), y ese
+    // cuerpo vuelve a llamar `state.db()` — mismo hilo, mismo Mutex no
+    // reentrante, deadlock permanente que nunca libera el lock (bloqueaba
+    // toda la app, incluso comandos sin relación con MPD).
+    let host = queries::get_setting(&state.db(), "mpd_host")?;
+    if let Some(host) = host {
         let port = queries::get_setting(&state.db(), "mpd_port")?
             .and_then(|p| p.parse::<u16>().ok())
             .unwrap_or(6600);
@@ -38,7 +45,7 @@ pub fn ensure_mpd_connected(state: State<AppState>) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-pub fn get_mpd_config(state: State<AppState>) -> Result<MpdConfigView, AppError> {
+pub async fn get_mpd_config(state: State<'_, AppState>) -> Result<MpdConfigView, AppError> {
     let host = queries::get_setting(&state.db(), "mpd_host")?;
     let port = queries::get_setting(&state.db(), "mpd_port")?.and_then(|p| p.parse::<u16>().ok());
     let has_password = queries::get_setting(&state.db(), "mpd_password")?.is_some();
@@ -50,8 +57,8 @@ pub fn get_mpd_config(state: State<AppState>) -> Result<MpdConfigView, AppError>
 /// `None` no toca la contraseña ya guardada (así editar solo el host no
 /// obliga a reescribirla), `Some("")` la borra, `Some(pw)` la reemplaza.
 #[tauri::command]
-pub fn set_mpd_config(
-    state: State<AppState>,
+pub async fn set_mpd_config(
+    state: State<'_, AppState>,
     host: String,
     port: u16,
     password: Option<String>,
@@ -71,7 +78,7 @@ pub fn set_mpd_config(
 /// Olvida la conexión configurada: borra los 3 ajustes y le pide al
 /// cliente que corte lo que tenga abierto sin intentar reconectar.
 #[tauri::command]
-pub fn disconnect_mpd(state: State<AppState>) -> Result<(), AppError> {
+pub async fn disconnect_mpd(state: State<'_, AppState>) -> Result<(), AppError> {
     queries::delete_setting(&state.db(), "mpd_host")?;
     queries::delete_setting(&state.db(), "mpd_port")?;
     queries::delete_setting(&state.db(), "mpd_password")?;
@@ -80,8 +87,8 @@ pub fn disconnect_mpd(state: State<AppState>) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-pub fn get_mpd_connection_state(state: State<AppState>) -> MpdConnectionState {
-    state.mpd.connection_state()
+pub async fn get_mpd_connection_state(state: State<'_, AppState>) -> Result<MpdConnectionState, ()> {
+    Ok(state.mpd.connection_state())
 }
 
 #[tauri::command]
