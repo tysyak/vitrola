@@ -1,6 +1,6 @@
 # Maintainer: Cristian Romero Andrade
 pkgname=vitrola
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Sistema de Sincronización de Audio Hi-Fi y Gestor de Biblioteca"
 arch=('x86_64')
