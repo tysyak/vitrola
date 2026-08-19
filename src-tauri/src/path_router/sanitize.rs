@@ -2,11 +2,16 @@
 /// `/ \ : * ? " < > |`.
 const ILLEGAL_CHARS: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
-/// Limpia un único segmento de ruta (sin `/` de por medio).
+/// Limpia un único segmento de ruta (sin `/` de por medio). Los caracteres
+/// de control (saltos de línea, tabs, etc.) también se descartan aunque no
+/// estén en `ILLEGAL_CHARS` — pueden venir de tags mal formados (un artista
+/// con un `\n` embebido, visto en la práctica) y aunque el sistema de
+/// archivos del host los tolere, rompen protocolos que arman el comando a
+/// mano con la ruta como string (el `mkdir -p`/push de ADB, `sync::adb`).
 pub fn sanitize_segment(segment: &str) -> String {
     segment
         .chars()
-        .filter(|c| !ILLEGAL_CHARS.contains(c))
+        .filter(|c| !ILLEGAL_CHARS.contains(c) && !c.is_control())
         .collect::<String>()
         .trim()
         .to_string()
@@ -32,6 +37,12 @@ mod tests {
     #[test]
     fn strips_illegal_characters_from_a_segment() {
         assert_eq!(sanitize_segment("AC/DC: Back in Black?"), "ACDC Back in Black");
+    }
+
+    #[test]
+    fn strips_embedded_control_characters_like_newlines_from_malformed_tags() {
+        assert_eq!(sanitize_segment("Artista Uno\n\n(feat. Artista Dos)"), "Artista Uno(feat. Artista Dos)");
+        assert_eq!(sanitize_segment("Tab\ten\r\nmedio"), "Tabenmedio");
     }
 
     #[test]
