@@ -114,6 +114,10 @@ pub enum SyncError {
     MtpBusy,
     #[error("el dispositivo no fue encontrado")]
     DeviceNotFound,
+    #[error("el dispositivo no tiene espacio suficiente")]
+    StorageFull,
+    #[error("error de comunicación MTP: {0}")]
+    Mtp(String),
     #[error("funcionalidad no implementada todavía: {0}")]
     NotImplemented(&'static str),
 }
@@ -125,6 +129,8 @@ impl ErrorCode for SyncError {
             SyncError::DeviceLocked => "ERR_DEVICE_LOCKED",
             SyncError::MtpBusy => "ERR_MTP_BUSY",
             SyncError::DeviceNotFound => "ERR_DEVICE_NOT_FOUND",
+            SyncError::StorageFull => "ERR_SYNC_STORAGE_FULL",
+            SyncError::Mtp(_) => "ERR_SYNC_MTP_ERROR",
             SyncError::NotImplemented(_) => "ERR_SYNC_NOT_IMPLEMENTED",
         }
     }

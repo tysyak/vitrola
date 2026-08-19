@@ -47,6 +47,10 @@ url = "2.5.8"
 # MPRIS (D-Bus) es exclusivo de Linux: no existe un bus D-Bus en Windows/macOS.
 [target.'cfg(target_os = "linux")'.dependencies]
 mpris-server = { version = "0.10.0", features = ["tokio"] }
+# MTP real vía `libmtp` (ya declarado como dependencia de sistema en
+# packaging/{arch,debian,fedora}); en Windows se abordará aparte con la
+# API nativa (WPD/`winmtp`), no con `libmtp`.
+libmtp-rs = "0.7"
 
 [dev-dependencies]
 tempfile = "3.27.0"

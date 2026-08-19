@@ -24,6 +24,7 @@
     | 'mpd-remote'
     | 'shuffle'
     | 'repeat'
+    | 'chevron-down'
 </script>
 
 <script lang="ts">
@@ -137,5 +138,7 @@
     <path d="M3 11V9a4 4 0 0 1 4-4h14" />
     <path d="M7 23 3 19 7 15" />
     <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+  {:else if name === 'chevron-down'}
+    <path d="M6 9l6 6 6-6" />
   {/if}
 </svg>

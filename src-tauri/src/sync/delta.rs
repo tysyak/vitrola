@@ -13,10 +13,14 @@ pub enum SyncAction {
     NeedsSync,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncPlanEntry {
     pub track_id: i64,
     pub action: SyncAction,
+    /// Solo para mostrar en la UI (`preview_sync_plan`) — con miles de
+    /// pistas, una lista de puros ids no dice nada útil.
+    pub title: String,
+    pub artist_name: Option<String>,
 }
 
 /// Transferencia Delta (module 2): compara el hash actual del archivo host
@@ -50,6 +54,8 @@ pub fn plan_device_sync(
             Ok(SyncPlanEntry {
                 track_id: track.id,
                 action,
+                title: track.title,
+                artist_name: track.artist_name,
             })
         })
         .collect()
