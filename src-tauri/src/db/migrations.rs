@@ -16,6 +16,8 @@ pub fn migrations() -> Migrations<'static> {
         )),
         M::up(include_str!("../../migrations/003_video_tags.sql")),
         M::up(include_str!("../../migrations/004_default_theme_ocean.sql")),
+        M::up(include_str!("../../migrations/005_device_marker.sql")),
+        M::up(include_str!("../../migrations/006_adb_device_identity.sql")),
     ])
 }
 

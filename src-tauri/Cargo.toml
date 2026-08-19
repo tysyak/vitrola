@@ -51,6 +51,9 @@ mpris-server = { version = "0.10.0", features = ["tokio"] }
 # packaging/{arch,debian,fedora}); en Windows se abordará aparte con la
 # API nativa (WPD/`winmtp`), no con `libmtp`.
 libmtp-rs = "0.7"
+# ADB real, en Rust puro sobre `rusb` (ya es dependencia del proyecto para
+# USB) — sin invocar el binario `adb` como proceso externo.
+adb_client = { version = "3.2.3", default-features = false, features = ["usb"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

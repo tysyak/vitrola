@@ -114,6 +114,15 @@ pub struct Device {
     pub transcode_enabled: bool,
     pub target_format: Option<String>,
     pub target_bitrate: Option<i32>,
+    /// Id opaco (no un serial de transporte) escrito como archivo oculto en
+    /// la raíz de `target_dir` (`sync::marker`) — permite reconocer el
+    /// mismo dispositivo sin importar si se conecta por MTP o por ADB.
+    pub marker_id: Option<String>,
+    /// Solo para dispositivos registrados por ADB — `find_all_connected_adb_devices`
+    /// no expone un serial estable como sí hace MTP, así que esto es lo que
+    /// permite descartarlo de "detectados sin registrar" sin reconectar.
+    pub adb_vendor_id: Option<i32>,
+    pub adb_product_id: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -118,6 +118,8 @@ pub enum SyncError {
     StorageFull,
     #[error("error de comunicación MTP: {0}")]
     Mtp(String),
+    #[error("error de comunicación ADB: {0}")]
+    Adb(String),
     #[error("funcionalidad no implementada todavía: {0}")]
     NotImplemented(&'static str),
 }
@@ -131,6 +133,7 @@ impl ErrorCode for SyncError {
             SyncError::DeviceNotFound => "ERR_DEVICE_NOT_FOUND",
             SyncError::StorageFull => "ERR_SYNC_STORAGE_FULL",
             SyncError::Mtp(_) => "ERR_SYNC_MTP_ERROR",
+            SyncError::Adb(_) => "ERR_SYNC_ADB_ERROR",
             SyncError::NotImplemented(_) => "ERR_SYNC_NOT_IMPLEMENTED",
         }
     }

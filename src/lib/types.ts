@@ -69,6 +69,11 @@ export interface Device {
   transcode_enabled: boolean
   target_format: string | null
   target_bitrate: number | null
+  /** Marcador de identidad (module 2) — permite reconocer el mismo teléfono sin importar el transporte. */
+  marker_id: string | null
+  /** Solo para dispositivos registrados por ADB — permite descartarlo de "detectados sin registrar". */
+  adb_vendor_id: number | null
+  adb_product_id: number | null
 }
 
 export type SyncAction = 'UpToDate' | 'NeedsSync'
@@ -76,6 +81,48 @@ export type SyncAction = 'UpToDate' | 'NeedsSync'
 export interface SyncPlanEntry {
   track_id: number
   action: SyncAction
+  title: string
+  artist_name: string | null
+}
+
+/** Dispositivo visto por `libmtp` — enumeración aparte de `UsbDeviceInfo` (`rusb`). */
+export interface MtpDeviceSummary {
+  index: number
+  friendly_name: string
+  hw_id: string | null
+}
+
+/** Dispositivo visto por `adb_client` — vendor_id/product_id en vez de índice. */
+export interface AdbDeviceSummary {
+  vendor_id: number
+  product_id: number
+  description: string
+}
+
+export interface SyncProgress {
+  synced: number
+  total: number
+  current_file: string
+}
+
+export interface SyncSummary {
+  synced: number
+  failed: number
+}
+
+export interface RemoteFileSummary {
+  name: string
+  path: string
+}
+
+export interface AdoptSummary {
+  adopted: number
+  orphans: RemoteFileSummary[]
+}
+
+export interface ScanProgress {
+  folders_scanned: number
+  files_found: number
 }
 
 export interface UsbDeviceInfo {

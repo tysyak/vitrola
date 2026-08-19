@@ -6,6 +6,7 @@
 
 pub mod adb;
 pub mod delta;
+pub mod marker;
 pub mod mtp;
 
 pub use delta::{plan_device_sync, plan_track_sync, SyncAction, SyncPlanEntry};

@@ -4,5 +4,6 @@
 
 pub mod cache;
 pub mod ffmpeg;
+pub mod policy;
 
 pub use ffmpeg::transcode_track;

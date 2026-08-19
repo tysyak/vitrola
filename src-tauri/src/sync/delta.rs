@@ -79,6 +79,9 @@ mod tests {
                 transcode_enabled: false,
                 target_format: None,
                 target_bitrate: None,
+                marker_id: None,
+                adb_vendor_id: None,
+                adb_product_id: None,
             },
         )
         .unwrap()

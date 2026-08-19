@@ -746,15 +746,18 @@ pub fn reorder_playlist_items(conn: &Connection, ordered_item_ids: &[i64]) -> Re
 
 pub fn upsert_device(conn: &Connection, device: &Device) -> Result<i64, DbError> {
     conn.execute(
-        "INSERT INTO devices (hw_id, alias, sync_mode, target_dir, transcode_enabled, target_format, target_bitrate)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO devices (hw_id, alias, sync_mode, target_dir, transcode_enabled, target_format, target_bitrate, marker_id, adb_vendor_id, adb_product_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT(hw_id) DO UPDATE SET
             alias = excluded.alias,
             sync_mode = excluded.sync_mode,
             target_dir = excluded.target_dir,
             transcode_enabled = excluded.transcode_enabled,
             target_format = excluded.target_format,
-            target_bitrate = excluded.target_bitrate",
+            target_bitrate = excluded.target_bitrate,
+            marker_id = excluded.marker_id,
+            adb_vendor_id = excluded.adb_vendor_id,
+            adb_product_id = excluded.adb_product_id",
         params![
             device.hw_id,
             device.alias,
@@ -763,6 +766,9 @@ pub fn upsert_device(conn: &Connection, device: &Device) -> Result<i64, DbError>
             device.transcode_enabled,
             device.target_format,
             device.target_bitrate,
+            device.marker_id,
+            device.adb_vendor_id,
+            device.adb_product_id,
         ],
     )?;
     let id = conn.query_row(
@@ -773,9 +779,18 @@ pub fn upsert_device(conn: &Connection, device: &Device) -> Result<i64, DbError>
     Ok(id)
 }
 
+/// Borra el registro del dispositivo. `sync_ledger.device_id` tiene
+/// `ON DELETE CASCADE` (`001_initial_schema.sql`), así que su historial de
+/// sincronización se limpia solo — no hace falta un segundo `DELETE`. No
+/// toca nada del teléfono en sí, solo el registro local.
+pub fn delete_device(conn: &Connection, device_id: i64) -> Result<(), DbError> {
+    conn.execute("DELETE FROM devices WHERE id = ?1", params![device_id])?;
+    Ok(())
+}
+
 pub fn list_devices(conn: &Connection) -> Result<Vec<Device>, DbError> {
     let mut stmt = conn.prepare(
-        "SELECT id, hw_id, alias, sync_mode, target_dir, transcode_enabled, target_format, target_bitrate
+        "SELECT id, hw_id, alias, sync_mode, target_dir, transcode_enabled, target_format, target_bitrate, marker_id, adb_vendor_id, adb_product_id
          FROM devices ORDER BY alias",
     )?;
     let rows = stmt.query_map([], row_to_device)?;
@@ -784,9 +799,20 @@ pub fn list_devices(conn: &Connection) -> Result<Vec<Device>, DbError> {
 
 pub fn get_device_by_hw_id(conn: &Connection, hw_id: &str) -> Result<Option<Device>, DbError> {
     conn.query_row(
-        "SELECT id, hw_id, alias, sync_mode, target_dir, transcode_enabled, target_format, target_bitrate
+        "SELECT id, hw_id, alias, sync_mode, target_dir, transcode_enabled, target_format, target_bitrate, marker_id, adb_vendor_id, adb_product_id
          FROM devices WHERE hw_id = ?1",
         params![hw_id],
+        row_to_device,
+    )
+    .optional()
+    .map_err(DbError::from)
+}
+
+pub fn get_device(conn: &Connection, id: i64) -> Result<Option<Device>, DbError> {
+    conn.query_row(
+        "SELECT id, hw_id, alias, sync_mode, target_dir, transcode_enabled, target_format, target_bitrate, marker_id, adb_vendor_id, adb_product_id
+         FROM devices WHERE id = ?1",
+        params![id],
         row_to_device,
     )
     .optional()
@@ -803,6 +829,9 @@ fn row_to_device(row: &rusqlite::Row) -> rusqlite::Result<Device> {
         transcode_enabled: row.get(5)?,
         target_format: row.get(6)?,
         target_bitrate: row.get(7)?,
+        marker_id: row.get(8)?,
+        adb_vendor_id: row.get(9)?,
+        adb_product_id: row.get(10)?,
     })
 }
 
@@ -1158,6 +1187,9 @@ mod tests {
             transcode_enabled: false,
             target_format: None,
             target_bitrate: None,
+            marker_id: None,
+            adb_vendor_id: None,
+            adb_product_id: None,
         };
         let device_id = upsert_device(&conn, &device).unwrap();
 
@@ -1194,6 +1226,9 @@ mod tests {
             transcode_enabled: false,
             target_format: None,
             target_bitrate: None,
+            marker_id: None,
+            adb_vendor_id: None,
+            adb_product_id: None,
         };
         let device_id = upsert_device(&conn, &device).unwrap();
         let track = NewTrack {
