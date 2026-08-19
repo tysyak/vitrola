@@ -21,26 +21,26 @@ Los instalables de cada release están en la [página de releases](https://githu
 ### Arch Linux
 
 ```bash
-sudo pacman -U vitrola-0.2.0-1-x86_64.pkg.tar.zst
+sudo pacman -U vitrola-0.3.0-1-x86_64.pkg.tar.zst
 ```
 
 ### Debian / Ubuntu
 
 ```bash
-sudo apt install ./vitrola_0.2.0_amd64.deb
+sudo apt install ./vitrola_0.3.0_amd64.deb
 ```
 
 ### Fedora
 
 ```bash
-sudo dnf install ./vitrola-0.2.0-1.x86_64.rpm
+sudo dnf install ./vitrola-0.3.0-1.x86_64.rpm
 ```
 
 ### AppImage (cualquier distro)
 
 ```bash
-chmod +x vitrola_0.2.0_amd64.AppImage
-./vitrola_0.2.0_amd64.AppImage
+chmod +x vitrola_0.3.0_amd64.AppImage
+./vitrola_0.3.0_amd64.AppImage
 ```
 
 No requiere instalación ni privilegios de root. Si el sistema no tiene FUSE
@@ -50,8 +50,8 @@ No requiere instalación ni privilegios de root. Si el sistema no tiene FUSE
 
 ### Windows
 
-Descarga `vitrola_0.2.0_x64-setup.exe` (instalador NSIS, recomendado para uso
-normal) o `vitrola_0.2.0_x64_en-US.msi` (útil para despliegue vía GPO/empresa)
+Descarga `vitrola_0.3.0_x64-setup.exe` (instalador NSIS, recomendado para uso
+normal) o `vitrola_0.3.0_x64_en-US.msi` (útil para despliegue vía GPO/empresa)
 y ejecutalo.
 
 ## Requisitos (compilar desde código fuente)

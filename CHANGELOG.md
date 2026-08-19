@@ -6,6 +6,42 @@ archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.3.0] - 2026-08-18
+
+Sincronización real con Android por MTP y ADB (module 2), unificada:
+un mismo teléfono se reconoce sin importar con cuál de los dos se
+sincronice.
+
+### Añadido
+
+- Implementación real de MTP vía `libmtp` (antes stub): push/pull,
+  exploración/creación de carpetas y detección de número de serie.
+- Implementación real de ADB vía `adb_client` (antes stub) — Rust puro
+  sobre `rusb`, sin invocar el binario `adb` como proceso externo.
+- Marcador de identidad de dispositivo: un archivo oculto en la raíz de
+  la carpeta sincronizada permite reconocer el mismo teléfono sea cual
+  sea el transporte (MTP o ADB) disponible en cada sincronización, sin
+  duplicar el historial.
+- Dashboard de dispositivos con una pestaña por dispositivo registrado
+  (antes, una grilla angosta apilaba todos), progreso real de
+  sincronización/escaneo, y "adoptar" música que ya estaba en el
+  teléfono antes de usar Vitrola (se marca como sincronizada sin
+  volver a subirla).
+- Perfil de conversión por dispositivo (module 3): transcodifica a
+  MP3/AAC/Opus con bitrate configurable solo cuando el origen es de
+  mayor calidad que el perfil — nunca sube la calidad de una pista.
+- Botón para desregistrar un dispositivo, con confirmación.
+
+### Corregido
+
+- Colgado real de sincronización MTP a mitad de un lote (confirmado
+  con `gdb`): `update_storage` se pedía de nuevo en cada archivo en
+  vez de una sola vez al abrir el dispositivo.
+- Un tag de artista mal formado con un salto de línea embebido rompía
+  el protocolo de ADB a mitad de un push; el saneador de rutas
+  (`path_router::sanitize`) ahora descarta también caracteres de
+  control, no solo `/ \ : * ? " < > |`.
+
 ## [0.2.0] - 2026-08-15
 
 Control remoto de MPD (module 12): sección paralela y autocontenida
