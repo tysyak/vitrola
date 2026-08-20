@@ -15,7 +15,17 @@ COPY --chown=builder:builder . .
 
 # makepkg se niega a correr como root.
 USER builder
-RUN cd packaging/arch && makepkg -s --noconfirm
+# La limpieza posterior (target/, node_modules, cachés de cargo/npm, el
+# árbol pkg/ que ya se comprimió al .pkg.tar.zst) va en el mismo RUN que
+# makepkg: Podman confirma esta capa completa al disco al terminar el
+# paso, y sin esto la capa pesaba varias decenas de GB (build de Rust en
+# release + registro de cargo descargado desde cero) — de sobra para
+# agotar el espacio disponible aunque el host tenga bastante libre.
+RUN cd packaging/arch && makepkg -s --noconfirm \
+    && cd /build \
+    && rm -rf src-tauri/target node_modules packaging/arch/pkg \
+              "$HOME/.cargo/registry" "$HOME/.cargo/git" \
+              "$HOME/.npm" "$HOME/.cache"
 
 # El .pkg.tar.zst queda en packaging/arch/ dentro de la imagen; `podman run
 # -v host:/output` + este CMD lo copian afuera al arrancar el contenedor

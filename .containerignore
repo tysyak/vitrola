@@ -2,8 +2,12 @@
 # contenedor (cada imagen instala sus propias deps e instala/compila desde
 # cero) — sin esto, `COPY . .` copia también target/ (binarios de host,
 # GBs) y node_modules/ del host, infla el contexto y puede agotar disco.
+#
+# `target/` (sin prefijo) no matcheaba nada real: el workspace de Rust
+# vive en `src-tauri/target/`, no en la raíz — confirmado con `podman
+# history`, esa sola capa del COPY pesaba 18.7GB por esto.
 .git
-target/
+src-tauri/target/
 node_modules/
 dist/
 dist-ssr/
