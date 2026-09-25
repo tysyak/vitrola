@@ -6,6 +6,66 @@ archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.4.0] - 2026-09-24
+
+La sincronización con Android de 0.3.0 no funcionaba contra hardware
+real, por ninguno de los dos transportes. Esta versión la arregla de
+raíz: la conexión con el teléfono pasa a ser una sola y persistente, en
+vez de abrirse y cerrarse en cada operación.
+
+### Cambiado
+
+- La conexión con el dispositivo vive en un hilo propio
+  (`sync::session`) que la abre una vez y la reutiliza, siguiendo el
+  mismo patrón que el cliente de MPD. Abrir y cerrar el teléfono en
+  cada operación es lo que rompía el bus USB: cerrar una sesión MTP
+  hace que el dispositivo se re-enumere, y abrir otra antes de que
+  vuelva falla con `PTP_ERROR_IO`, ante lo cual libmtp resetea el USB y
+  tumba también el ADB en curso.
+- El marcador de identidad de dispositivo pasa de `.vitrola-device` a
+  `vitrola-device.txt`. **Hay que volver a registrar los dispositivos
+  dados de alta con versiones anteriores.**
+- Los dispositivos MTP se listan a partir de los descriptores USB, sin
+  abrir una sesión PTP. El nombre que se muestra ahora es el del
+  descriptor ("Armor 28 Ultra") en vez del genérico de la base de datos
+  de libmtp ("MT65xx/67xx (MTP + ADB mode)").
+
+### Corregido
+
+- **El alta de un dispositivo por MTP fallaba siempre** con un error de
+  comunicación opaco, justo después de haber explorado sus carpetas sin
+  problemas: Android rechaza por MTP la creación de archivos cuyo
+  nombre empieza con punto, y el marcador de identidad era uno de
+  ellos. Por ADB funcionaba, porque escribe directo al sistema de
+  archivos.
+- **Re-sincronizar una pista cuyo hash cambió fallaba por MTP**, que es
+  justamente el propósito del motor delta: MTP no sobrescribe, y subir
+  a una ruta existente devuelve `PTP General Error`. Ahora se borra el
+  archivo anterior antes de subir. Lo mismo rompía volver a registrar
+  un dispositivo.
+- Listar los dispositivos MTP abría una sesión por dispositivo solo
+  para leer su nombre, y la vista de Dispositivos lo hace en cada
+  refresco. Esa era la causa raíz de que la segunda acción del usuario
+  —cualquiera— dejara el teléfono inservible hasta desconectar el
+  cable.
+- `pull_file` de MTP buscaba el archivo por nombre en la raíz del
+  storage, ignorando su carpeta, de modo que leer el marcador de un
+  dispositivo registrado fallaba siempre y MTP nunca llegaba a
+  reconocer un teléfono ya dado de alta.
+- El arbitraje de transporte descartaba los errores de cada candidato y
+  reportaba siempre "no se encontró el dispositivo". Ahora propaga el
+  error real; en particular, un servidor `adb` del sistema ocupando la
+  interfaz USB (Android Studio, Flutter o scrcpy lo levantan solos)
+  tiene su propio mensaje con el comando para liberarla.
+
+### Añadido
+
+- Tests de integración contra un teléfono real (`#[ignore]`, como los
+  que ya existían) que cubren lo que antes no se verificaba: enumerar y
+  operar repetidas veces por cada transporte, subir dos veces al mismo
+  destino, bajar un archivo de una subcarpeta, y el camino completo de
+  alta, reconocimiento por marcador y sincronización.
+
 ## [0.3.0] - 2026-08-18
 
 Sincronización real con Android por MTP y ADB (module 2), unificada:
