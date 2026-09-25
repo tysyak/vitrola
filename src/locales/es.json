@@ -134,7 +134,8 @@
       "transcode_failed": "ffmpeg no pudo convertir una de las pistas para este dispositivo.",
       "transcode_ffmpeg_not_found": "No se encontró ffmpeg en la ruta configurada. Instálalo o corrige la ruta en Ajustes.",
       "adb_error": "Error de comunicación por ADB. Verifica que la depuración USB esté autorizada para esta computadora y que el teléfono no esté bloqueado.",
-      "adb_server_busy": "Hay un servidor adb del sistema usando el teléfono (lo levantan solos Android Studio, Flutter o scrcpy). Ciérralo con «adb kill-server» y vuelve a intentar."
+      "adb_server_busy": "Hay un servidor adb del sistema usando el teléfono (lo levantan solos Android Studio, Flutter o scrcpy). Ciérralo con «adb kill-server» y vuelve a intentar.",
+      "remote_path_not_found": "Esa carpeta ya no existe en el dispositivo."
     },
     "status": {
       "ok": "Sincronización completada",

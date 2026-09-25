@@ -116,6 +116,8 @@ pub enum SyncError {
     DeviceNotFound,
     #[error("el dispositivo no tiene espacio suficiente")]
     StorageFull,
+    #[error("la ruta indicada no existe en el dispositivo")]
+    RemotePathNotFound,
     #[error("hay un servidor adb del sistema ocupando el dispositivo")]
     AdbServerBusy,
     #[error("error de comunicación MTP: {0}")]
@@ -134,6 +136,7 @@ impl ErrorCode for SyncError {
             SyncError::MtpBusy => "ERR_MTP_BUSY",
             SyncError::DeviceNotFound => "ERR_DEVICE_NOT_FOUND",
             SyncError::StorageFull => "ERR_SYNC_STORAGE_FULL",
+            SyncError::RemotePathNotFound => "ERR_SYNC_REMOTE_PATH_NOT_FOUND",
             SyncError::AdbServerBusy => "ERR_SYNC_ADB_SERVER_BUSY",
             SyncError::Mtp(_) => "ERR_SYNC_MTP_ERROR",
             SyncError::Adb(_) => "ERR_SYNC_ADB_ERROR",

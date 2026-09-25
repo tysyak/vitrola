@@ -162,8 +162,12 @@ mod linux_impl {
 
     /// Resuelve `path_segments` a un `Parent` sin crear nada — a diferencia
     /// de `ensure_folder_path`, usada por `push_file`. Si algún segmento no
-    /// existe todavía, `SyncError::DeviceNotFound` (mismo código que "no se
-    /// encontró": no hay una carpeta con ese nombre ahí).
+    /// existe, `SyncError::RemotePathNotFound`: es un error *lógico* (no
+    /// hay una carpeta con ese nombre), no una falla del enlace, y la
+    /// distinción importa porque quien maneja la conexión suelta y reabre
+    /// el dispositivo ante un error de enlace — cosa que en MTP cuesta
+    /// varios segundos y no tendría sentido pagar por una ruta mal
+    /// tipeada.
     fn resolve_folder_path(storage: &Storage, path_segments: &[String]) -> Result<Parent, SyncError> {
         let mut parent = Parent::Root;
         for segment in path_segments {
@@ -172,7 +176,7 @@ mod linux_impl {
                 .into_iter()
                 .find(|f| matches!(f.ftype(), Filetype::Folder) && f.name() == segment)
                 .map(|f| f.id())
-                .ok_or(SyncError::DeviceNotFound)?;
+                .ok_or(SyncError::RemotePathNotFound)?;
             parent = Parent::Folder(id);
         }
         Ok(parent)
@@ -312,16 +316,26 @@ mod linux_impl {
         Ok(())
     }
 
+    /// Descarga `remote_path` (relativo al primer storage) a `local`.
+    ///
+    /// Antes buscaba el archivo por nombre en la **raíz** del storage,
+    /// ignorando su directorio: con eso, leer el marcador de identidad de
+    /// un dispositivo registrado (`Music/.vitrola-device`) fallaba
+    /// siempre, y por lo tanto MTP nunca llegaba a reconocer un teléfono
+    /// ya dado de alta.
     pub fn pull_file(device: &mut MtpDevice, remote_path: &str, local: &Path) -> Result<(), SyncError> {
         let storage_pool = device.storage_pool();
         let (_, storage) = storage_pool.iter().next().ok_or(SyncError::DeviceNotFound)?;
 
-        let file_name = remote_path.rsplit('/').next().unwrap_or(remote_path);
+        let (dir, file_name) = remote_path.rsplit_once('/').unwrap_or(("", remote_path));
+        let segments: Vec<String> = dir.split('/').filter(|s| !s.is_empty()).map(str::to_string).collect();
+        let parent = resolve_folder_path(storage, &segments)?;
+
         let file = storage
-            .files_and_folders(Parent::Root)
+            .files_and_folders(parent)
             .into_iter()
             .find(|f| f.name() == file_name)
-            .ok_or(SyncError::DeviceNotFound)?;
+            .ok_or(SyncError::RemotePathNotFound)?;
 
         storage.get_file_to_path(&file, local).map_err(map_error)?;
         Ok(())
@@ -427,5 +441,34 @@ mod tests {
         let (_, storage) = storage_pool.iter().next().expect("sin storage");
         let root = storage.files_and_folders(Parent::Root);
         assert!(root.iter().any(|f| f.name() == "VitrolaTest"));
+    }
+
+    /// Regresión de `pull_file`: buscaba el archivo por nombre en la raíz
+    /// del storage ignorando su directorio, así que leer algo que vive en
+    /// una subcarpeta —como el marcador de identidad,
+    /// `Music/.vitrola-device`— fallaba siempre, y con eso MTP nunca
+    /// llegaba a reconocer un teléfono ya registrado.
+    ///
+    /// Mismas condiciones que los otros tests `#[ignore]` de este módulo:
+    /// teléfono real en modo MTP, y de a uno (`--test-threads=1`).
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn pulls_back_a_file_that_lives_in_a_subfolder() {
+        use std::io::Write;
+
+        const CONTENIDO: &[u8] = b"vitrola marker round trip";
+        let mut tmp = tempfile::NamedTempFile::with_suffix(".txt").unwrap();
+        tmp.write_all(CONTENIDO).unwrap();
+
+        let mut device = open_first_device().expect("ningún dispositivo MTP detectado");
+        push_file_to_device(tmp.path(), &mut device, "VitrolaTest/anidado/probe.txt")
+            .expect("push_file_to_device falló");
+
+        let destino = tempfile::NamedTempFile::with_suffix(".txt").unwrap();
+        pull_file_from_device(&mut device, "VitrolaTest/anidado/probe.txt", destino.path())
+            .expect("pull_file_from_device falló para un archivo en una subcarpeta");
+
+        assert_eq!(std::fs::read(destino.path()).unwrap(), CONTENIDO);
     }
 }
