@@ -6,10 +6,13 @@
 //! `cfg(target_os = "linux")` aislando todo lo real en este archivo, tal
 //! como pide la nota de portabilidad de `CLAUDE.md`.
 //!
-//! No hay conexión persistente (a diferencia de MPD): cada operación abre
-//! el dispositivo, hace lo suyo, y lo suelta — `libmtp` no tiene un modo
-//! "idle" del que valga la pena empujar cambios en vivo, y `sync_device`
-//! ya corre en un solo `spawn_blocking` por sincronización completa.
+//! **La conexión es persistente y la maneja `sync::session`**, no este
+//! módulo: las funciones de acá reciben un `MtpDevice` ya abierto y jamás
+//! lo abren por su cuenta (salvo `open_device_at`, que es justamente lo
+//! que usa la sesión). El motivo es empírico: en un teléfono real, abrir
+//! una segunda sesión MTP después de cerrar la primera falla con
+//! `PTP_ERROR_IO` y `libmtp` responde reseteando el USB, lo que tumba el
+//! dispositivo entero — ver el encabezado de `sync::session`.
 
 use std::path::Path;
 
@@ -51,29 +54,54 @@ mod linux_impl {
     /// `libmtp` enumera por su cuenta — es una detección aparte de la
     /// detección USB genérica (`usb::detect`, `rusb`); cruzarlas por índice
     /// sería frágil si un dispositivo es USB-visible pero no habla MTP.
+    ///
+    /// **No abre ninguna sesión MTP.** Antes sí lo hacía, para poder leer
+    /// el nombre amigable y el serial de cada dispositivo, y esa era la
+    /// causa raíz del bug que dejaba la sincronización inservible: la
+    /// vista de Dispositivos llama a esta función en cada refresco, así
+    /// que quemaba la primera sesión y la siguiente acción del usuario
+    /// —registrar, explorar, sincronizar— era la segunda, que falla
+    /// siempre y termina con `libmtp` reseteando el USB (ver el encabezado
+    /// de `sync::session`). Todo lo que se muestra acá sale ahora de los
+    /// descriptores, sin hablar PTP con el dispositivo.
     pub fn list_devices() -> Result<Vec<MtpDeviceSummary>, SyncError> {
         let raw_devices = detect_raw_devices().map_err(map_error)?;
-        let mut out = Vec::with_capacity(raw_devices.len());
-        for (index, raw) in raw_devices.into_iter().enumerate() {
-            if let Some(device) = raw.open_uncached() {
-                let friendly_name = device
-                    .get_friendly_name()
-                    .ok()
-                    .filter(|name| !name.trim().is_empty())
-                    .unwrap_or_else(|| {
-                        format!(
-                            "{} {}",
-                            device.manufacturer_name().unwrap_or_default(),
-                            device.model_name().unwrap_or_default()
-                        )
-                        .trim()
-                        .to_string()
-                    });
-                let hw_id = device.serial_number().ok();
-                out.push(MtpDeviceSummary { index, friendly_name, hw_id });
+        Ok(raw_devices
+            .into_iter()
+            .enumerate()
+            .map(|(index, raw)| {
+                let entry = raw.device_entry();
+                let friendly_name = usb_product_name(entry.vendor_id, entry.product_id)
+                    .unwrap_or_else(|| format!("{} {}", entry.vendor, entry.product).trim().to_string());
+                // El serial real solo se puede leer con una sesión abierta.
+                // No hace falta: la identidad de un dispositivo registrado
+                // se resuelve por el marcador de `sync::marker`, que es
+                // justamente independiente del transporte.
+                MtpDeviceSummary { index, friendly_name, hw_id: None }
+            })
+            .collect())
+    }
+
+    /// Nombre de producto del descriptor USB (lo que muestra `lsusb`:
+    /// "Armor 28 Ultra"), bastante más útil que el nombre genérico de la
+    /// base de datos de `libmtp` ("MT65xx/67xx (MTP + ADB mode)"). Es una
+    /// lectura de descriptor por el endpoint de control: no abre sesión
+    /// PTP ni reclama la interfaz MTP, así que no arrastra el problema que
+    /// documenta `list_devices`. Si falla por lo que sea, se cae al nombre
+    /// de `libmtp`.
+    fn usb_product_name(vendor_id: u16, product_id: u16) -> Option<String> {
+        let devices = rusb::devices().ok()?;
+        for device in devices.iter() {
+            let descriptor = device.device_descriptor().ok()?;
+            if descriptor.vendor_id() != vendor_id || descriptor.product_id() != product_id {
+                continue;
             }
+            let handle = device.open().ok()?;
+            let name = handle.read_product_string_ascii(&descriptor).ok()?;
+            let name = name.trim().to_string();
+            return (!name.is_empty()).then_some(name);
         }
-        Ok(out)
+        None
     }
 
     /// Abre el dispositivo y carga su info de storage **una sola vez** — el
