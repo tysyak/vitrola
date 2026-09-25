@@ -289,6 +289,22 @@ mod linux_impl {
         let (dir, file_name) = remote_path.rsplit_once('/').unwrap_or(("", remote_path));
         let parent = ensure_folder_path(storage, dir)?;
 
+        // MTP no sobrescribe: mandar un archivo sobre una ruta que ya
+        // existe falla con `PTP General Error` (2002), no con un error que
+        // se entienda. Hay que borrar primero. Sin esto fallaban dos cosas
+        // muy visibles: volver a registrar un dispositivo (el marcador de
+        // identidad ya estaba escrito) y, sobre todo, re-sincronizar una
+        // pista cuyo hash cambió — que es justamente para lo que existe el
+        // motor delta (module 4, "si el hash de origen cambia se invalida
+        // el estado y se sincroniza nuevamente").
+        let existing = storage
+            .files_and_folders(parent)
+            .into_iter()
+            .find(|f| !matches!(f.ftype(), Filetype::Folder) && f.name() == file_name);
+        if let Some(file) = existing {
+            file.delete().map_err(map_error)?;
+        }
+
         let fs_metadata = std::fs::metadata(local).map_err(|e| SyncError::Mtp(e.to_string()))?;
         let extension = local.extension().and_then(|e| e.to_str()).unwrap_or("");
         let modified: chrono::DateTime<chrono::Utc> = fs_metadata
@@ -441,6 +457,35 @@ mod tests {
         let (_, storage) = storage_pool.iter().next().expect("sin storage");
         let root = storage.files_and_folders(Parent::Root);
         assert!(root.iter().any(|f| f.name() == "VitrolaTest"));
+    }
+
+    /// Regresión: MTP no sobrescribe, así que subir a una ruta que ya
+    /// existe fallaba con `PTP General Error`. Rompía re-registrar un
+    /// dispositivo y re-sincronizar una pista editada.
+    ///
+    /// Mismas condiciones que los otros tests `#[ignore]` de este módulo:
+    /// teléfono real en modo MTP, y de a uno.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn pushing_twice_to_the_same_path_overwrites_instead_of_failing() {
+        use std::io::Write;
+
+        let mut primero = tempfile::NamedTempFile::with_suffix(".txt").unwrap();
+        primero.write_all(b"primera version").unwrap();
+        let mut segundo = tempfile::NamedTempFile::with_suffix(".txt").unwrap();
+        segundo.write_all(b"segunda version, mas larga").unwrap();
+
+        let mut device = open_first_device().expect("ningún dispositivo MTP detectado");
+        push_file_to_device(primero.path(), &mut device, "VitrolaTest/sobrescribir/x.txt")
+            .expect("el primer push falló");
+        push_file_to_device(segundo.path(), &mut device, "VitrolaTest/sobrescribir/x.txt")
+            .expect("el segundo push al mismo destino debería sobrescribir, no fallar");
+
+        let destino = tempfile::NamedTempFile::with_suffix(".txt").unwrap();
+        pull_file_from_device(&mut device, "VitrolaTest/sobrescribir/x.txt", destino.path())
+            .expect("pull_file_from_device falló");
+        assert_eq!(std::fs::read(destino.path()).unwrap(), b"segunda version, mas larga");
     }
 
     /// Regresión de `pull_file`: buscaba el archivo por nombre en la raíz
