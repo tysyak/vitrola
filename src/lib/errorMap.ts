@@ -18,6 +18,7 @@ const errorMap: Record<string, string> = {
   ERR_TRANSCODE_FFMPEG_FAILED: 'sync.errors.transcode_failed',
   ERR_TRANSCODE_FFMPEG_NOT_FOUND: 'sync.errors.transcode_ffmpeg_not_found',
   ERR_SYNC_ADB_ERROR: 'sync.errors.adb_error',
+  ERR_SYNC_ADB_SERVER_BUSY: 'sync.errors.adb_server_busy',
   SYNC_OK: 'sync.status.ok',
   SYNC_NOT_IMPLEMENTED: 'sync.status.not_implemented',
   ERR_YOUTUBE_YTDLP_NOT_FOUND: 'youtube.errors.ytdlp_not_found',

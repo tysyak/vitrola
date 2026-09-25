@@ -33,8 +33,19 @@ mod linux_impl {
 
     use super::ANDROID_STORAGE_ROOT;
 
+    /// `adb_client` reclama la interfaz USB en exclusiva, así que si hay
+    /// un servidor `adb` del sistema corriendo (Android Studio, Flutter o
+    /// `scrcpy` lo levantan solos) la apertura falla con "Device is busy".
+    /// Es un caso con solución concreta del lado del usuario, así que se
+    /// distingue de un error de comunicación cualquiera para que el
+    /// frontend pueda decir qué hacer en vez de mostrar "no se encontró el
+    /// dispositivo".
     fn map_error(err: RustADBError) -> SyncError {
-        SyncError::Adb(err.to_string())
+        let text = err.to_string();
+        if text.contains("Device is busy") {
+            return SyncError::AdbServerBusy;
+        }
+        SyncError::Adb(text)
     }
 
     /// Reimplementa la resolución de ruta que hace `adb_client` internamente
@@ -87,7 +98,7 @@ mod linux_impl {
         let key_path = default_adb_key_path()?;
         if !key_path.exists() {
             return Err(SyncError::Adb(format!(
-                "no se encontró una clave ADB en {} — corré `adb devices` una vez desde una terminal para generarla y autorizar este equipo en el teléfono",
+                "no se encontró una clave ADB en {} — corre `adb devices` una vez desde una terminal para generarla y autorizar este equipo en el teléfono",
                 key_path.display()
             )));
         }

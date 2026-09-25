@@ -126,14 +126,15 @@
     "errors": {
       "device_locked": "El dispositivo está bloqueado. Desbloquea la pantalla para continuar.",
       "mtp_busy": "El bus MTP está ocupado. Inténtalo de nuevo.",
-      "device_not_found": "No se encontró el dispositivo.",
+      "device_not_found": "No se encontró el dispositivo. Revisa que el cable esté conectado y que el teléfono esté en modo de transferencia de archivos (MTP) o con la depuración USB activada.",
       "storage_full": "El dispositivo no tiene espacio suficiente.",
       "mtp_error": "Error de comunicación con el dispositivo. Si la pantalla está bloqueada, desbloquéala e intenta de nuevo.",
       "not_implemented": "Esta función todavía no está implementada.",
       "transcode_io": "Error de E/S al convertir una pista para este dispositivo.",
       "transcode_failed": "ffmpeg no pudo convertir una de las pistas para este dispositivo.",
       "transcode_ffmpeg_not_found": "No se encontró ffmpeg en la ruta configurada. Instálalo o corrige la ruta en Ajustes.",
-      "adb_error": "Error de comunicación por ADB. Verifica que la depuración USB esté autorizada para esta computadora y que el teléfono no esté bloqueado."
+      "adb_error": "Error de comunicación por ADB. Verifica que la depuración USB esté autorizada para esta computadora y que el teléfono no esté bloqueado.",
+      "adb_server_busy": "Hay un servidor adb del sistema usando el teléfono (lo levantan solos Android Studio, Flutter o scrcpy). Ciérralo con «adb kill-server» y vuelve a intentar."
     },
     "status": {
       "ok": "Sincronización completada",
