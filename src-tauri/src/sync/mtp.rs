@@ -197,9 +197,9 @@ mod linux_impl {
     /// de `ensure_folder_path`, usada por `push_file`. Si algún segmento no
     /// existe, `SyncError::RemotePathNotFound`: es un error *lógico* (no
     /// hay una carpeta con ese nombre), no una falla del enlace, y la
-    /// distinción importa porque quien maneja la conexión suelta y reabre
-    /// el dispositivo ante un error de enlace — cosa que en MTP cuesta
-    /// varios segundos y no tendría sentido pagar por una ruta mal
+    /// distinción importa porque `sync::session` suelta y reabre la
+    /// conexión ante un error de enlace — cosa que en MTP cuesta varios
+    /// segundos y no tendría ningún sentido pagar por una ruta mal
     /// tipeada.
     fn resolve_folder_path(storage: &Storage, path_segments: &[String]) -> Result<Parent, SyncError> {
         let mut parent = Parent::Root;

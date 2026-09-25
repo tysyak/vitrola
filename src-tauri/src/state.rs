@@ -7,6 +7,7 @@ use crate::audio::AudioPlayer;
 use crate::error::TaggingError;
 use crate::mpd::MpdClient;
 use crate::path_router::AppConfig;
+use crate::sync::DeviceSession;
 use crate::tagging::{CoverArtArchiveClient, MusicBrainzClient};
 
 /// Estado compartido de la app, inyectado a los comandos vía
@@ -16,6 +17,12 @@ pub struct AppState {
     config: RwLock<AppConfig>,
     pub audio: AudioPlayer,
     pub mpd: MpdClient,
+    /// Dueño de la conexión con el teléfono (module 2). Vive en su propio
+    /// hilo porque ni `MtpDevice` ni `ADBUSBDevice` son `Send`, y sobre
+    /// todo porque la conexión tiene que ser **una sola y persistente**:
+    /// abrir y cerrar el dispositivo en cada operación rompe el bus USB en
+    /// hardware real (ver el encabezado de `sync::session`).
+    pub device: DeviceSession,
     /// Cada carátula de MPD (ver `mpd::art`) abre su propia conexión TCP
     /// corta y aparte de la persistente de `idle`. Sin límite, una cola
     /// grande (miles de canciones reales) monta esa misma cantidad de
@@ -40,6 +47,7 @@ impl AppState {
             db: Mutex::new(db),
             config: RwLock::new(config),
             audio: AudioPlayer::spawn(),
+            device: DeviceSession::spawn(app_handle.clone()),
             mpd: MpdClient::spawn(app_handle),
             mpd_art_semaphore: Arc::new(Semaphore::new(3)),
             musicbrainz: MusicBrainzClient::new()?,
