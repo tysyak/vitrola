@@ -140,6 +140,11 @@ mod linux_impl {
             "ogg" => Filetype::Ogg,
             "m4a" => Filetype::M4a,
             "aac" => Filetype::Aac,
+            // No es audio, pero es lo que se sube como marcador de
+            // identidad (`sync::marker`): sin esto caería en
+            // `UndefAudio` y el escaneo de "adoptar" lo ofrecería como
+            // una canción huérfana más.
+            "txt" => Filetype::Text,
             // ALAC/DSD y cualquier otro formato sin variante propia en
             // libmtp: mejor "audio sin definir" que fallar la sincronización
             // por un tipo que el propio `libmtp` no distingue.
@@ -364,7 +369,7 @@ mod linux_impl {
     ///
     /// Antes buscaba el archivo por nombre en la **raíz** del storage,
     /// ignorando su directorio: con eso, leer el marcador de identidad de
-    /// un dispositivo registrado (`Music/.vitrola-device`) fallaba
+    /// un dispositivo registrado (`Music/vitrola-device.txt`) fallaba
     /// siempre, y por lo tanto MTP nunca llegaba a reconocer un teléfono
     /// ya dado de alta.
     pub fn pull_file(device: &mut MtpDevice, remote_path: &str, local: &Path) -> Result<(), SyncError> {
