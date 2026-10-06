@@ -142,6 +142,43 @@ la imagen al terminar el `build`, y el `CMD` (que corre al hacer `run`)
 lo copia a `/output`, que es donde `build.sh` (o tus comandos manuales)
 montan `dist/<distro>/` del host.
 
+## Limpieza de artefactos
+
+El directorio de compilación de Rust es, por lejos, lo que más ocupa: un
+checkout con desarrollo activo llega sin esfuerzo a más de 20 GB, casi
+todo en `src-tauri/target/debug` (las dependencias compiladas y el caché
+de compilación incremental). Nada de eso está versionado.
+
+```bash
+npm run clean       # caché incremental de cargo + paquetes de versiones anteriores
+npm run clean:all   # además, cargo clean completo y la salida de Vite
+```
+
+La diferencia entre los dos es cuánto tarda la siguiente compilación. El
+caché incremental solo acelera recompilaciones parciales y se regenera
+solo, así que borrarlo es casi gratis. `cargo clean` en cambio borra
+también las dependencias compiladas, y la próxima compilación rehace el
+árbol entero (tauri, webkit, symphonia...): varios minutos.
+
+Dos cosas que ninguno de los dos toca a propósito:
+
+- **Los paquetes de la versión actual** (la de `package.json`). Son el
+  resultado de una release ya cortada y reconstruirlos lleva media hora;
+  solo se borran los de versiones anteriores.
+- **`dist/windows`**. Los instaladores `.exe`/`.msi` que hay ahí no
+  tienen receta de build en este repo —no se generan con
+  `packaging/build.sh`, que solo cubre Linux— así que borrarlos sería
+  irreversible desde acá.
+
+Las imágenes intermedias de los contenedores viven en el almacenamiento
+de Podman/Docker, no en el repo, y se limpian aparte:
+
+```bash
+podman image prune -f          # capas huérfanas
+podman rmi vitrola-build-arch vitrola-build-debian \
+           vitrola-build-fedora vitrola-build-appimage
+```
+
 ## Solución de problemas
 
 - **"no space left on device" / el build tarda muchísimo copiando

@@ -9,7 +9,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "clean": "rm -rf src-tauri/target/debug/incremental src-tauri/target/release/incremental && find dist -maxdepth 2 -type f \\( -name \"*.pkg.tar.zst\" -o -name \"*.deb\" -o -name \"*.rpm\" -o -name \"*.AppImage\" \\) ! -name \"*$npm_package_version*\" -delete",
+    "clean:all": "npm run clean && cargo clean --manifest-path src-tauri/Cargo.toml && rm -rf dist/assets dist/index.html dist/favicon.svg"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.2.0",
