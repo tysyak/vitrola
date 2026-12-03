@@ -39,14 +39,11 @@
     errorKey = key
   }
 
-  // Registro MTP (por índice de `listMtpDevices`) y ADB (por vendor/product
-  // de `listAdbDevices`) usan formularios separados, pero solo uno puede
-  // estar abierto a la vez — abrir uno cierra el otro para no confundir a
-  // qué transporte corresponde `aliasInput`/`targetDirInput`, compartidos.
-  let registeringIndex: number | null = null
-  let registeringAdb: AdbDeviceSummary | null = null
-  let browsingIndex: number | null = null
-  let browsingAdb = false
+  /** Teléfono en el que está abierto el formulario de registro (clave de
+   * `DetectedPhone`); solo uno a la vez, porque `aliasInput` y
+   * `targetDirInput` son compartidos. */
+  let registeringKey: string | null = null
+  let browsingRegisterFolder = false
   let aliasInput = ''
   let targetDirInput = 'Music'
 
@@ -64,43 +61,87 @@
   type DeviceTab = 'general' | number
   let activeTab: DeviceTab = 'general'
 
-  // Un dispositivo ya registrado no debería seguir ofreciéndose para
-  // registrar de nuevo. El serial no sirve para reconocerlo: el mismo
-  // teléfono reporta uno por MTP y otro distinto por ADB, y la lista MTP ni
-  // siquiera lo lee (no abre sesión). Se compara primero por ids USB
-  // (`Device.adb_vendor_id`/`adb_product_id`, iguales para los dos
-  // transportes) y, si no alcanza, `identifyDetected` lee el marcador de
-  // identidad del teléfono.
-  function isKnownUsb(vendorId: number, productId: number, registered: Device[]): boolean {
-    return registered.some((d) => d.adb_vendor_id === vendorId && d.adb_product_id === productId)
+  /**
+   * Un teléfono físico, con las vías por las que se lo ve ahora mismo. El
+   * mismo teléfono con depuración USB y transferencia de archivos aparece
+   * tanto en la enumeración ADB como en la MTP; se juntan por sus ids USB
+   * (los mismos para las dos) para mostrarlo una sola vez. ADB es la vía
+   * preferida (más rápida); MTP la de respaldo — el backend sigue el mismo
+   * orden al conectar con un dispositivo registrado.
+   */
+  interface DetectedPhone {
+    key: string
+    name: string
+    adb?: AdbDeviceSummary
+    mtp?: MtpDeviceSummary
+    registered?: Device
   }
 
-  $: unregisteredMtpDevices = $mtpDevices.filter((mtp) => !isKnownUsb(mtp.vendor_id, mtp.product_id, $devices))
-  $: unregisteredAdbDevices = $adbDevices.filter((adb) => !isKnownUsb(adb.vendor_id, adb.product_id, $devices))
+  function usbKey(vendorId: number, productId: number): string {
+    return `${vendorId}:${productId}`
+  }
 
-  /** Pregunta al backend si alguno de los detectados que no se reconocieron
-   * por ids USB es un dispositivo ya registrado (por su marcador). El
-   * backend le anota los ids USB al registro encontrado, así que con
-   * reemplazarlo en el store el filtro de arriba ya lo descarta. */
+  function findRegistered(vendorId: number, productId: number, registered: Device[]): Device | undefined {
+    return registered.find((d) => d.adb_vendor_id === vendorId && d.adb_product_id === productId)
+  }
+
+  function mergePhones(adb: AdbDeviceSummary[], mtp: MtpDeviceSummary[], registered: Device[]): DetectedPhone[] {
+    const phones = new Map<string, DetectedPhone>()
+    for (const d of mtp) {
+      const key = usbKey(d.vendor_id, d.product_id)
+      phones.set(key, { key, name: d.friendly_name, mtp: d })
+    }
+    for (const d of adb) {
+      const key = usbKey(d.vendor_id, d.product_id)
+      const existing = phones.get(key)
+      phones.set(key, existing ? { ...existing, adb: d } : { key, name: d.description, adb: d })
+    }
+    return [...phones.values()].map((phone) => {
+      const [vendorId, productId] = phone.key.split(':').map(Number)
+      return { ...phone, registered: findRegistered(vendorId, productId, registered) }
+    })
+  }
+
+  $: phones = mergePhones($adbDevices, $mtpDevices, $devices)
+
+  /** Destino con el que el backend abre un teléfono todavía sin registrar:
+   * ADB si está, si no MTP. */
+  function preferredTarget(phone: DetectedPhone): {
+    transport: 'adb' | 'mtp'
+    ids: { index?: number; vendorId?: number; productId?: number }
+  } {
+    if (phone.adb) {
+      return { transport: 'adb', ids: { vendorId: phone.adb.vendor_id, productId: phone.adb.product_id } }
+    }
+    const mtp = phone.mtp!
+    return { transport: 'mtp', ids: { index: mtp.index, vendorId: mtp.vendor_id, productId: mtp.product_id } }
+  }
+
+  /** Por qué vía está conectado ahora un dispositivo registrado, según la
+   * última detección (sin tocar el teléfono). */
+  function connectionOf(device: Device, list: DetectedPhone[]): 'adb' | 'mtp' | null {
+    const phone = list.find((p) => p.registered?.id === device.id)
+    if (phone?.adb) return 'adb'
+    if (phone?.mtp) return 'mtp'
+    return null
+  }
+
+  /** Los teléfonos que no se reconocieron por ids USB pueden ser igual uno
+   * ya registrado (registro anterior a que se guardaran los ids, o un modo
+   * USB que cambia el product id): el backend lo comprueba leyendo el
+   * marcador de identidad y le anota los ids, así que con reemplazarlo en
+   * el store `phones` ya lo muestra como registrado. */
   async function identifyDetected() {
     if ($devices.length === 0) return
-    const lookups = [
-      ...unregisteredAdbDevices.map(
-        (d) => () => identifyDetectedDevice('adb', { vendorId: d.vendor_id, productId: d.product_id }),
-      ),
-      ...unregisteredMtpDevices.map(
-        (d) => () =>
-          identifyDetectedDevice('mtp', { index: d.index, vendorId: d.vendor_id, productId: d.product_id }),
-      ),
-    ]
     // En serie: todas pasan por la misma sesión de dispositivo del backend.
-    for (const lookup of lookups) {
+    for (const phone of phones.filter((p) => !p.registered)) {
+      const { transport, ids } = preferredTarget(phone)
       try {
-        const known = await lookup()
+        const known = await identifyDetectedDevice(transport, ids)
         if (known) devices.update((list) => list.map((d) => (d.id === known.id ? known : d)))
       } catch {
         // No poder leer el marcador no es un error para el usuario: el
-        // dispositivo simplemente se sigue ofreciendo para registrar.
+        // teléfono simplemente se sigue ofreciendo para registrar.
       }
     }
   }
@@ -161,66 +202,29 @@
     return n.toString(16).padStart(4, '0')
   }
 
-  function startRegisterMtp(device: MtpDeviceSummary) {
-    registeringIndex = device.index
-    registeringAdb = null
-    browsingAdb = false
-    aliasInput = device.friendly_name
-    targetDirInput = 'Music'
-  }
-
-  function startRegisterAdb(device: AdbDeviceSummary) {
-    registeringAdb = device
-    registeringIndex = null
-    browsingIndex = null
-    aliasInput = device.description
+  function startRegister(phone: DetectedPhone) {
+    registeringKey = phone.key
+    browsingRegisterFolder = false
+    aliasInput = phone.name
     targetDirInput = 'Music'
   }
 
   function cancelRegister() {
-    registeringIndex = null
-    registeringAdb = null
-    browsingIndex = null
-    browsingAdb = false
-  }
-
-  function toggleBrowser(index: number) {
-    browsingIndex = browsingIndex === index ? null : index
-  }
-
-  function toggleAdbBrowser() {
-    browsingAdb = !browsingAdb
+    registeringKey = null
+    browsingRegisterFolder = false
   }
 
   function handleFolderSelected(path: string) {
     targetDirInput = path
-    browsingIndex = null
-    browsingAdb = false
+    browsingRegisterFolder = false
   }
 
-  async function confirmRegister() {
+  async function confirmRegister(phone: DetectedPhone) {
     if (!aliasInput.trim() || !targetDirInput.trim()) return
     errorKey = null
-    let registered: Device
+    const { transport, ids } = preferredTarget(phone)
     try {
-      if (registeringIndex !== null) {
-        const mtp = $mtpDevices.find((d) => d.index === registeringIndex)
-        registered = await registerSyncDevice(
-          'mtp',
-          { index: registeringIndex, vendorId: mtp?.vendor_id, productId: mtp?.product_id },
-          aliasInput.trim(),
-          targetDirInput.trim(),
-        )
-      } else if (registeringAdb) {
-        registered = await registerSyncDevice(
-          'adb',
-          { vendorId: registeringAdb.vendor_id, productId: registeringAdb.product_id },
-          aliasInput.trim(),
-          targetDirInput.trim(),
-        )
-      } else {
-        return
-      }
+      const registered = await registerSyncDevice(transport, ids, aliasInput.trim(), targetDirInput.trim())
       cancelRegister()
       await refresh()
       // Si el teléfono ya estaba registrado, el backend devuelve ese mismo
@@ -362,37 +366,32 @@
   </div>
 
   {#if activeTab === 'general'}
-    <h3>{$_('devices.usb_section')}</h3>
-    {#if $usbDevices.length === 0}
-      <p class="empty">{$_('devices.no_devices')}</p>
-      <p class="hint">{$_('devices.connect_prompt')}</p>
-    {:else}
-      <ul>
-        {#each $usbDevices as dev (dev.bus_number + '-' + dev.address)}
-          <li>{$_('devices.vendor')} 0x{toHex(dev.vendor_id)} / {$_('devices.product')} 0x{toHex(dev.product_id)}</li>
-        {/each}
-      </ul>
-    {/if}
-
-    <h3>{$_('devices.mtp_section')}</h3>
-    {#if unregisteredMtpDevices.length === 0}
-      <p class="empty">
-        {$mtpDevices.length === 0 ? $_('devices.no_mtp_devices') : $_('devices.all_mtp_registered')}
-      </p>
-      {#if $mtpDevices.length === 0}
-        <p class="hint">{$_('devices.mtp_hint')}</p>
-      {/if}
+    <h3>{$_('devices.phones_section')}</h3>
+    {#if phones.length === 0}
+      <p class="empty">{$_('devices.no_phones')}</p>
+      <p class="hint">{$_('devices.mtp_hint')}</p>
+      <p class="hint">{$_('devices.adb_hint')}</p>
     {:else}
       <ul class="registered">
-        {#each unregisteredMtpDevices as device (device.index)}
+        {#each phones as phone (phone.key)}
           <li>
             <div class="row">
-              <strong>{device.friendly_name}</strong>
-              {#if registeringIndex !== device.index}
-                <button on:click={() => startRegisterMtp(device)}>{$_('devices.register_button')}</button>
+              <strong>{phone.name}</strong>
+              <span class="badge" class:off={!phone.adb}>ADB</span>
+              <span class="badge" class:off={!phone.mtp}>MTP</span>
+              {#if phone.registered}
+                {@const registered = phone.registered}
+                <span class="registered-as">{$_('devices.registered_as', { values: { alias: registered.alias } })}</span>
+                <button on:click={() => (activeTab = registered.id)}>{$_('devices.open_button')}</button>
+              {:else if registeringKey !== phone.key}
+                <button on:click={() => startRegister(phone)}>{$_('devices.register_button')}</button>
               {/if}
             </div>
-            {#if registeringIndex === device.index}
+            {#if !phone.adb}
+              <p class="hint">{$_('devices.adb_faster_hint')}</p>
+            {/if}
+            {#if registeringKey === phone.key && !phone.registered}
+              {@const target = preferredTarget(phone)}
               <div class="register-form">
                 <label>
                   {$_('devices.alias_label')}
@@ -406,22 +405,24 @@
                       bind:value={targetDirInput}
                       placeholder={$_('devices.target_dir_placeholder')}
                     />
-                    <button type="button" on:click={() => toggleBrowser(device.index)}>
+                    <button type="button" on:click={() => (browsingRegisterFolder = !browsingRegisterFolder)}>
                       {$_('devices.browse_button')}
                     </button>
                   </span>
                 </label>
-                {#if browsingIndex === device.index}
+                {#if browsingRegisterFolder}
                   <DeviceFolderBrowser
-                    transport="mtp"
-                    deviceIndex={device.index}
+                    transport={target.transport}
+                    deviceIndex={target.ids.index ?? 0}
+                    vendorId={target.ids.vendorId ?? 0}
+                    productId={target.ids.productId ?? 0}
                     initialPath={targetDirInput}
                     onSelect={handleFolderSelected}
-                    onClose={() => (browsingIndex = null)}
+                    onClose={() => (browsingRegisterFolder = false)}
                   />
                 {/if}
                 <div class="register-actions">
-                  <button on:click={confirmRegister}>{$_('devices.confirm_register')}</button>
+                  <button on:click={() => confirmRegister(phone)}>{$_('devices.confirm_register')}</button>
                   <button on:click={cancelRegister}>{$_('devices.cancel_register')}</button>
                 </div>
               </div>
@@ -431,62 +432,18 @@
       </ul>
     {/if}
 
-    <h3>{$_('devices.adb_section')}</h3>
-    {#if unregisteredAdbDevices.length === 0}
-      <p class="empty">
-        {$adbDevices.length === 0 ? $_('devices.no_adb_devices') : $_('devices.all_adb_registered')}
-      </p>
-      {#if $adbDevices.length === 0}
-        <p class="hint">{$_('devices.adb_hint')}</p>
+    <details class="usb-raw">
+      <summary>{$_('devices.usb_section')} ({$usbDevices.length})</summary>
+      {#if $usbDevices.length === 0}
+        <p class="empty">{$_('devices.no_devices')}</p>
+      {:else}
+        <ul>
+          {#each $usbDevices as dev (dev.bus_number + '-' + dev.address)}
+            <li>{$_('devices.vendor')} 0x{toHex(dev.vendor_id)} / {$_('devices.product')} 0x{toHex(dev.product_id)}</li>
+          {/each}
+        </ul>
       {/if}
-    {:else}
-      <ul class="registered">
-        {#each unregisteredAdbDevices as device (device.vendor_id + '-' + device.product_id)}
-          {@const isRegistering = registeringAdb?.vendor_id === device.vendor_id && registeringAdb?.product_id === device.product_id}
-          <li>
-            <div class="row">
-              <strong>{device.description}</strong>
-              {#if !isRegistering}
-                <button on:click={() => startRegisterAdb(device)}>{$_('devices.register_button')}</button>
-              {/if}
-            </div>
-            {#if isRegistering}
-              <div class="register-form">
-                <label>
-                  {$_('devices.alias_label')}
-                  <input type="text" bind:value={aliasInput} placeholder={$_('devices.alias_placeholder')} />
-                </label>
-                <label>
-                  {$_('devices.target_dir_label')}
-                  <span class="target-dir-row">
-                    <input
-                      type="text"
-                      bind:value={targetDirInput}
-                      placeholder={$_('devices.target_dir_placeholder')}
-                    />
-                    <button type="button" on:click={toggleAdbBrowser}>{$_('devices.browse_button')}</button>
-                  </span>
-                </label>
-                {#if browsingAdb}
-                  <DeviceFolderBrowser
-                    transport="adb"
-                    vendorId={device.vendor_id}
-                    productId={device.product_id}
-                    initialPath={targetDirInput}
-                    onSelect={handleFolderSelected}
-                    onClose={() => (browsingAdb = false)}
-                  />
-                {/if}
-                <div class="register-actions">
-                  <button on:click={confirmRegister}>{$_('devices.confirm_register')}</button>
-                  <button on:click={cancelRegister}>{$_('devices.cancel_register')}</button>
-                </div>
-              </div>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
+    </details>
   {:else if activeDevice}
     {@const device = activeDevice}
     {@const dash = $deviceDashboards[device.id]}
@@ -495,7 +452,10 @@
     <div class="device-card">
       <div class="card-header">
         <strong>{device.alias}</strong>
-        <span class="badge">{device.sync_mode}</span>
+        {@const via = connectionOf(device, phones)}
+        <span class="badge" class:off={!via}>
+          {via ? $_('devices.connected_via', { values: { transport: via.toUpperCase() } }) : $_('devices.disconnected')}
+        </span>
         <span class="badge profile-badge">
           {device.transcode_enabled && device.target_format
             ? $_('devices.profile_summary', {
@@ -700,6 +660,22 @@
     border-radius: 999px;
     background: var(--accent-bg);
     color: var(--accent);
+  }
+  .badge.off {
+    opacity: 0.35;
+    text-decoration: line-through;
+  }
+  .registered-as {
+    font-size: 0.85em;
+    opacity: 0.7;
+  }
+  .usb-raw {
+    margin-top: 1.5rem;
+    font-size: 0.85em;
+    opacity: 0.7;
+  }
+  .usb-raw summary {
+    cursor: pointer;
   }
   .register-form {
     display: flex;
