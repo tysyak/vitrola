@@ -482,6 +482,26 @@ mod linux_impl {
         /// reutilizando la que ya esté viva si es la misma. Devuelve el
         /// marcador recién escrito si la conexión fue nueva y hubo que
         /// generarlo.
+        /// Si el dispositivo registrado está abierto por MTP pero ahora hay
+        /// un dispositivo ADB a la vista, suelta la conexión MTP para que
+        /// `connect_registered` pruebe ADB primero (es varias veces más
+        /// rápido). Si ADB no resulta —por ejemplo, un servidor `adb` del
+        /// sistema ocupando la interfaz— `connect_registered` vuelve a
+        /// MTP solo, así que lo peor que puede pasar es pagar una vez la
+        /// espera de `DEVICE_SETTLE`. Por eso se usa solo antes de las
+        /// operaciones largas (sincronizar, escanear el teléfono) y no en
+        /// cada listado de carpetas.
+        fn upgrade_to_adb_if_available(&mut self, target: &DeviceTarget) {
+            let on_mtp = matches!(self.current, Some((_, ActiveDevice::Mtp(_))));
+            if !on_mtp || !matches!(target, DeviceTarget::Registered { .. }) {
+                return;
+            }
+            if adb::list_devices().is_ok_and(|candidates| !candidates.is_empty()) {
+                log::info!("sesión de dispositivo: ADB disponible, se deja MTP para usar ADB");
+                self.release();
+            }
+        }
+
         fn ensure(&mut self, target: &DeviceTarget) -> Result<Option<String>, SyncError> {
             if self.current.as_ref().is_some_and(|(current, _)| current == target) {
                 return Ok(None);
@@ -542,8 +562,12 @@ mod linux_impl {
         fn with<T>(
             &mut self,
             target: &DeviceTarget,
+            prefer_adb: bool,
             f: impl FnOnce(&mut Self, &mut ActiveDevice) -> Result<T, SyncError>,
         ) -> Result<Outcome<T>, SyncError> {
+            if prefer_adb {
+                self.upgrade_to_adb_if_available(target);
+            }
             let fresh_marker = self.ensure(target)?;
             let Some((_, mut active)) = self.current.take() else {
                 return Err(SyncError::DeviceNotFound);
@@ -678,12 +702,12 @@ mod linux_impl {
         while let Ok(request) = rx.recv() {
             match request {
                 Request::ListFolders { target, path, reply } => {
-                    let result = session.with(&target, |_, active| list_folders(active, &path));
+                    let result = session.with(&target, false, |_, active| list_folders(active, &path));
                     let _ = reply.send(result);
                 }
 
                 Request::CreateFolder { target, path, name, reply } => {
-                    let result = session.with(&target, |_, active| match active {
+                    let result = session.with(&target, false, |_, active| match active {
                         ActiveDevice::Mtp(device) => mtp::create_folder_at(device, &path, &name),
                         ActiveDevice::Adb(device) => adb::create_folder_at(device, &path, &name),
                     });
@@ -691,7 +715,7 @@ mod linux_impl {
                 }
 
                 Request::ScanFiles { target, path, reply } => {
-                    let result = session.with(&target, |session, active| {
+                    let result = session.with(&target, true, |session, active| {
                         let progress = session.progress;
                         let on_progress = |folders_scanned: usize, files_found: usize| {
                             progress.scan(ScanProgress {
@@ -716,7 +740,7 @@ mod linux_impl {
 
                 Request::Adopt { target, target_dir, marker_id, reply } => {
                     let result = session
-                        .with(&target, |_, active| {
+                        .with(&target, false, |_, active| {
                             let serial = match active {
                                 ActiveDevice::Mtp(device) => mtp::serial_number(device)?,
                                 ActiveDevice::Adb(device) => adb::serial_number(device)?,
@@ -729,7 +753,7 @@ mod linux_impl {
                 }
 
                 Request::SyncBatch { target, items, reply } => {
-                    let result = session.with(&target, |session, active| {
+                    let result = session.with(&target, true, |session, active| {
                         let progress = session.progress;
                         let total = items.len() as u32;
                         let mut results = Vec::with_capacity(items.len());
@@ -775,7 +799,7 @@ mod linux_impl {
                 }
 
                 Request::Identify { target, known, reply } => {
-                    let result = session.with(&target, |_, active| identify_on(active, &known)).map(|outcome| outcome.value);
+                    let result = session.with(&target, false, |_, active| identify_on(active, &known)).map(|outcome| outcome.value);
                     let _ = reply.send(result);
                 }
 
