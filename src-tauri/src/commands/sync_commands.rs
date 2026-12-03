@@ -12,7 +12,7 @@ use crate::db::models::Device;
 use crate::db::queries;
 use crate::error::{AppError, SyncError};
 use crate::state::AppState;
-use crate::sync::{marker, plan_device_sync, DeviceTarget, SyncItem, SyncPlanEntry};
+use crate::sync::{marker, plan_device_sync, DeviceTarget, KnownDevice, SyncItem, SyncPlanEntry};
 
 use tauri::State;
 
@@ -114,57 +114,53 @@ fn unregistered_target(
     }
 }
 
-/// Busca, entre los dispositivos ya registrados, aquel cuyo marcador de
-/// identidad está en el teléfono `target` (recién detectado, todavía
-/// nombrado por su transporte). Es la única comparación confiable: el
-/// mismo teléfono reporta un serial por MTP y otro distinto por ADB
-/// (medido en el Armor 28 Ultra: `CBD9C2B2…` contra `5011AF10…`), así que
-/// comparar `hw_id` lo hacía pasar por un dispositivo nuevo cada vez que
-/// cambiaba el modo USB — y registrarlo otra vez sobrescribía el marcador
-/// del registro original, dejándolo inalcanzable.
+/// Busca, entre los dispositivos ya registrados, cuál es el teléfono
+/// `target` (recién detectado, todavía nombrado por su transporte) — por
+/// marcador de identidad y, si el marcador falta o no es de nadie, por
+/// número de serie (ver `sync::session::identify_on`). Comparar solo
+/// `hw_id` no alcanza: el mismo teléfono reporta un serial por MTP y otro
+/// distinto por ADB (medido en el Armor 28 Ultra: `CBD9C2B2…` contra
+/// `5011AF10…`).
 ///
-/// Si lo encuentra, le anota los ids USB con los que se lo vio, para que
-/// la próxima vez el frontend lo reconozca sin tener que abrir el
-/// dispositivo.
-async fn find_registered_by_marker(
+/// Si lo encuentra, persiste el marcador que se le haya escrito y le anota
+/// los ids USB con los que se lo vio, para que la próxima vez el frontend
+/// lo reconozca sin tener que abrir el dispositivo.
+async fn find_registered_device(
     state: &State<'_, AppState>,
     target: DeviceTarget,
     usb_ids: Option<(u16, u16)>,
 ) -> Result<Option<Device>, AppError> {
     let registered = queries::list_devices(&state.db())?;
-    let mut target_dirs: Vec<String> = Vec::new();
-    for device in registered.iter().filter(|d| d.marker_id.is_some()) {
-        if !target_dirs.contains(&device.target_dir) {
-            target_dirs.push(device.target_dir.clone());
-        }
-    }
-    if target_dirs.is_empty() {
+    if registered.is_empty() {
         return Ok(None);
     }
+    let known: Vec<KnownDevice> = registered.iter().map(KnownDevice::from).collect();
 
-    let Some(found) = state.device.read_marker(target, target_dirs).await? else {
+    let Some((id, fresh_marker)) = state.device.identify(target, known).await? else {
         return Ok(None);
     };
-    let Some(device) = registered.into_iter().find(|d| d.marker_id.as_deref() == Some(found.as_str())) else {
+    let Some(device) = registered.into_iter().find(|d| d.id == id) else {
         return Ok(None);
     };
 
-    let device = match usb_ids {
-        Some((vendor_id, product_id))
-            if device.adb_vendor_id != Some(i32::from(vendor_id))
-                || device.adb_product_id != Some(i32::from(product_id)) =>
-        {
-            let updated = Device {
-                adb_vendor_id: Some(i32::from(vendor_id)),
-                adb_product_id: Some(i32::from(product_id)),
-                ..device
-            };
-            queries::upsert_device(&state.db(), &updated)?;
-            updated
-        }
-        _ => device,
-    };
-    Ok(Some(device))
+    let mut updated = Device { marker_id: fresh_marker.or(device.marker_id.clone()), ..device.clone() };
+    if let Some((vendor_id, product_id)) = usb_ids {
+        updated.adb_vendor_id = Some(i32::from(vendor_id));
+        updated.adb_product_id = Some(i32::from(product_id));
+    }
+    if updated != device {
+        queries::upsert_device(&state.db(), &updated)?;
+    }
+    Ok(Some(updated))
+}
+
+/// Destino de un dispositivo ya registrado, con la lista completa de
+/// registrados que la sesión necesita para reconocerlo.
+fn registered_target(state: &State<'_, AppState>, device_id: i64) -> Result<(Device, DeviceTarget), AppError> {
+    let all = queries::list_devices(&state.db())?;
+    let device = all.iter().find(|d| d.id == device_id).cloned().ok_or(SyncError::DeviceNotFound)?;
+    let target = DeviceTarget::registered(device_id, &all);
+    Ok((device, target))
 }
 
 /// Si el dispositivo recién detectado (`transport` + ids) es en realidad
@@ -179,7 +175,7 @@ pub async fn identify_detected_device(
     product_id: Option<u16>,
 ) -> Result<Option<Device>, AppError> {
     let target = unregistered_target(&transport, index, vendor_id, product_id)?;
-    find_registered_by_marker(&state, target, vendor_id.zip(product_id)).await
+    find_registered_device(&state, target, vendor_id.zip(product_id)).await
 }
 
 /// Crea el registro de sincronización, sea por MTP (`index` de
@@ -209,7 +205,7 @@ pub async fn register_sync_device(
 ) -> Result<Device, AppError> {
     let target = unregistered_target(&transport, index, vendor_id, product_id)?;
 
-    if let Some(existing) = find_registered_by_marker(&state, target.clone(), vendor_id.zip(product_id)).await? {
+    if let Some(existing) = find_registered_device(&state, target.clone(), vendor_id.zip(product_id)).await? {
         log::info!("registro: el teléfono ya estaba registrado como '{}', no se duplica", existing.alias);
         return Ok(existing);
     }
@@ -285,10 +281,10 @@ pub async fn adopt_existing_files(
     device_id: i64,
     scan_path: Vec<String>,
 ) -> Result<AdoptSummary, AppError> {
-    let device = queries::get_device(&state.db(), device_id)?.ok_or(SyncError::DeviceNotFound)?;
+    let (device, target) = registered_target(&state, device_id)?;
     let tracks = queries::list_tracks(&state.db())?;
 
-    let outcome = state.device.scan_files(DeviceTarget::registered(&device), scan_path).await?;
+    let outcome = state.device.scan_files(target, scan_path).await?;
     persist_fresh_marker(&state, &device, outcome.fresh_marker)?;
 
     let mut by_key: std::collections::HashMap<(String, u64), &crate::db::models::Track> =
@@ -398,8 +394,8 @@ pub async fn list_device_folders(
     device_id: i64,
     path: Vec<String>,
 ) -> Result<Vec<String>, AppError> {
-    let device = queries::get_device(&state.db(), device_id)?.ok_or(SyncError::DeviceNotFound)?;
-    let outcome = state.device.list_folders(DeviceTarget::registered(&device), path).await?;
+    let (device, target) = registered_target(&state, device_id)?;
+    let outcome = state.device.list_folders(target, path).await?;
     persist_fresh_marker(&state, &device, outcome.fresh_marker)?;
     Ok(outcome.value)
 }
@@ -412,8 +408,8 @@ pub async fn create_device_folder(
     path: Vec<String>,
     name: String,
 ) -> Result<Vec<String>, AppError> {
-    let device = queries::get_device(&state.db(), device_id)?.ok_or(SyncError::DeviceNotFound)?;
-    let outcome = state.device.create_folder(DeviceTarget::registered(&device), path, name).await?;
+    let (device, target) = registered_target(&state, device_id)?;
+    let outcome = state.device.create_folder(target, path, name).await?;
     persist_fresh_marker(&state, &device, outcome.fresh_marker)?;
     Ok(outcome.value)
 }
@@ -435,7 +431,7 @@ pub async fn create_device_folder(
 /// Fase B: el lote de push, en el hilo de sesión, con rutas ya resueltas.
 #[tauri::command]
 pub async fn sync_device(app: AppHandle, state: State<'_, AppState>, device_id: i64) -> Result<(), AppError> {
-    let device = queries::get_device(&state.db(), device_id)?.ok_or(SyncError::DeviceNotFound)?;
+    let (device, target) = registered_target(&state, device_id)?;
     let plan = plan_device_sync(&state.db(), device_id)?;
     let pending_ids: std::collections::HashSet<i64> = plan
         .into_iter()
@@ -494,7 +490,7 @@ pub async fn sync_device(app: AppHandle, state: State<'_, AppState>, device_id: 
         });
     }
 
-    let outcome = state.device.sync_batch(DeviceTarget::registered(&device), items).await?;
+    let outcome = state.device.sync_batch(target, items).await?;
 
     let mut synced = 0u32;
     let mut failed = 0u32;

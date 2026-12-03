@@ -30,26 +30,44 @@
 
 use std::path::PathBuf;
 
-/// Qué dispositivo se quiere del otro lado. `Registered` es un dispositivo
-/// ya dado de alta (se resuelve por marcador de identidad, sin importar el
-/// transporte); los otros dos son un dispositivo recién detectado y
-/// todavía sin registrar, que solo se puede nombrar por su posición en la
-/// enumeración del transporte con el que se lo detectó.
+/// Lo que el hilo de sesión necesita saber de un dispositivo registrado
+/// para reconocerlo (el hilo no toca la base de datos).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DeviceTarget {
-    Registered { id: i64, hw_id: String, target_dir: String, marker_id: Option<String> },
-    Mtp { index: usize },
-    Adb { vendor_id: u16, product_id: u16 },
+pub struct KnownDevice {
+    pub id: i64,
+    pub hw_id: String,
+    pub target_dir: String,
+    pub marker_id: Option<String>,
 }
 
-impl DeviceTarget {
-    pub fn registered(device: &crate::db::models::Device) -> Self {
-        DeviceTarget::Registered {
+impl From<&crate::db::models::Device> for KnownDevice {
+    fn from(device: &crate::db::models::Device) -> Self {
+        KnownDevice {
             id: device.id,
             hw_id: device.hw_id.clone(),
             target_dir: device.target_dir.clone(),
             marker_id: device.marker_id.clone(),
         }
+    }
+}
+
+/// Qué dispositivo se quiere del otro lado. `Registered` es un dispositivo
+/// ya dado de alta: `id` es el buscado y `known` son **todos** los
+/// registrados, porque reconocerlo exige saber también a quién pertenece
+/// un marcador que no es el suyo (ver `identify_on`). Los otros dos son un
+/// dispositivo recién detectado y todavía sin registrar, que solo se puede
+/// nombrar por su posición en la enumeración del transporte con el que se
+/// lo detectó.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeviceTarget {
+    Registered { id: i64, known: Vec<KnownDevice> },
+    Mtp { index: usize },
+    Adb { vendor_id: u16, product_id: u16 },
+}
+
+impl DeviceTarget {
+    pub fn registered(id: i64, all: &[crate::db::models::Device]) -> Self {
+        DeviceTarget::Registered { id, known: all.iter().map(KnownDevice::from).collect() }
     }
 }
 
@@ -153,7 +171,10 @@ mod linux_impl {
     use crate::error::SyncError;
     use crate::sync::{adb, marker, mtp};
 
-    use super::{DeviceTarget, Outcome, ProgressSink, RemoteFile, ScanProgress, SyncItem, SyncOutcome, SyncProgress};
+    use super::{
+        DeviceTarget, KnownDevice, Outcome, ProgressSink, RemoteFile, ScanProgress, SyncItem, SyncOutcome,
+        SyncProgress,
+    };
 
     /// Espera mínima después de cerrar una sesión MTP antes de volver a
     /// abrir el dispositivo — **por cualquiera de los dos transportes**.
@@ -200,10 +221,9 @@ mod linux_impl {
         /// del transporte — el paso de alta de un dispositivo nuevo.
         Adopt { target: DeviceTarget, target_dir: String, marker_id: String, reply: Reply<String> },
         SyncBatch { target: DeviceTarget, items: Vec<SyncItem>, reply: Reply<Outcome<SyncOutcome>> },
-        /// Lee el marcador de identidad en cada una de `target_dirs` y
-        /// devuelve el primero que encuentre — para reconocer un
-        /// dispositivo recién detectado como uno ya registrado.
-        ReadMarker { target: DeviceTarget, target_dirs: Vec<String>, reply: Reply<Option<String>> },
+        /// ¿El dispositivo recién detectado `target` es uno de `known`?
+        /// Devuelve su id (y el marcador si hubo que escribirle uno nuevo).
+        Identify { target: DeviceTarget, known: Vec<KnownDevice>, reply: Reply<Option<(i64, Option<String>)>> },
         /// Suelta la conexión abierta (si hay). Lo usa "desregistrar" para
         /// no dejar tomada la interfaz de un dispositivo que ya no
         /// interesa.
@@ -277,14 +297,14 @@ mod linux_impl {
             self.call(|reply| Request::SyncBatch { target, items, reply }).await
         }
 
-        /// Primer marcador de identidad encontrado en alguna de
-        /// `target_dirs` del dispositivo `target`, o `None` si no tiene.
-        pub async fn read_marker(
+        /// Cuál de los dispositivos registrados `known` es el recién
+        /// detectado `target`, si alguno (ver `identify_on`).
+        pub async fn identify(
             &self,
             target: DeviceTarget,
-            target_dirs: Vec<String>,
-        ) -> Result<Option<String>, SyncError> {
-            self.call(|reply| Request::ReadMarker { target, target_dirs, reply }).await
+            known: Vec<KnownDevice>,
+        ) -> Result<Option<(i64, Option<String>)>, SyncError> {
+            self.call(|reply| Request::Identify { target, known, reply }).await
         }
 
         pub async fn release(&self) -> Result<(), SyncError> {
@@ -303,6 +323,11 @@ mod linux_impl {
     struct Session<'a, P: ProgressSink> {
         progress: &'a P,
         current: Option<(DeviceTarget, ActiveDevice)>,
+        /// Por dónde se abrió físicamente la conexión actual (`Mtp`/`Adb`,
+        /// nunca `Registered`): permite reconocer que un pedido para el
+        /// teléfono "recién detectado" es la misma conexión que ya está
+        /// abierta como registrado, sin cerrarla ni reabrirla.
+        opened_via: Option<DeviceTarget>,
         /// Cuándo se perturbó por última vez el dispositivo (cierre de
         /// una sesión MTP o apertura fallida), para respetar
         /// `DEVICE_SETTLE` antes de volver a abrirlo.
@@ -373,11 +398,8 @@ mod linux_impl {
         }
 
         /// Conecta con un dispositivo ya registrado probando ADB primero
-        /// (más rápido) y después MTP: gana el primero cuyo marcador
-        /// coincida. Para un dispositivo dado de alta antes de que
-        /// existiera el marcador (`marker_id: None`) cae a comparar por
-        /// `hw_id` y aprovecha para escribirle uno nuevo, que se devuelve
-        /// para persistir.
+        /// (más rápido) y después MTP: gana el primero que `identify_on`
+        /// reconozca como el dispositivo `id`.
         ///
         /// A diferencia de la versión anterior, los errores de cada
         /// candidato **no se descartan**: si ninguno resultó, se propaga el
@@ -386,9 +408,8 @@ mod linux_impl {
         /// servidor `adb` del sistema ocupando la interfaz).
         fn connect_registered(
             &mut self,
-            hw_id: &str,
-            target_dir: &str,
-            marker_id: Option<&str>,
+            id: i64,
+            known: &[KnownDevice],
         ) -> Result<(ActiveDevice, Option<String>), SyncError> {
             let mut last_err: Option<SyncError> = None;
 
@@ -398,8 +419,14 @@ mod linux_impl {
                         match self.open_adb(candidate.vendor_id, candidate.product_id) {
                             Ok(device) => {
                                 let mut active = ActiveDevice::Adb(device);
-                                match self.match_device(&mut active, hw_id, target_dir, marker_id) {
-                                    Ok(Some(fresh)) => return Ok((active, fresh)),
+                                match match_device(&mut active, id, known) {
+                                    Ok(Some(fresh)) => {
+                                        self.opened_via = Some(DeviceTarget::Adb {
+                                            vendor_id: candidate.vendor_id,
+                                            product_id: candidate.product_id,
+                                        });
+                                        return Ok((active, fresh));
+                                    }
                                     Ok(None) => {}
                                     Err(err) => last_err = Some(err),
                                 }
@@ -417,8 +444,11 @@ mod linux_impl {
                         match self.open_mtp(candidate.index) {
                             Ok(device) => {
                                 let mut active = ActiveDevice::Mtp(device);
-                                match self.match_device(&mut active, hw_id, target_dir, marker_id) {
-                                    Ok(Some(fresh)) => return Ok((active, fresh)),
+                                match match_device(&mut active, id, known) {
+                                    Ok(Some(fresh)) => {
+                                        self.opened_via = Some(DeviceTarget::Mtp { index: candidate.index });
+                                        return Ok((active, fresh));
+                                    }
                                     Ok(None) => self.release_active(active),
                                     Err(err) => {
                                         self.release_active(active);
@@ -441,37 +471,11 @@ mod linux_impl {
         /// abrirlo —por el transporte que sea— tiene que esperar a que
         /// vuelva al bus.
         fn release_active(&mut self, active: ActiveDevice) {
+            self.opened_via = None;
             if matches!(active, ActiveDevice::Mtp(_)) {
                 self.disturbed_at = Some(Instant::now());
             }
             drop(active);
-        }
-
-        /// `Ok(Some(fresh_marker))` si este candidato es el dispositivo
-        /// buscado (con `Some(id)` adentro solo si hubo que escribirle un
-        /// marcador nuevo), `Ok(None)` si no lo es.
-        fn match_device(
-            &mut self,
-            active: &mut ActiveDevice,
-            hw_id: &str,
-            target_dir: &str,
-            marker_id: Option<&str>,
-        ) -> Result<Option<Option<String>>, SyncError> {
-            if let Some(expected) = marker_id {
-                let found = read_marker(active, target_dir);
-                return Ok((found.as_deref() == Some(expected)).then_some(None));
-            }
-
-            let serial = match active {
-                ActiveDevice::Mtp(device) => mtp::serial_number(device).ok(),
-                ActiveDevice::Adb(device) => adb::serial_number(device).ok(),
-            };
-            if serial.as_deref() != Some(hw_id) {
-                return Ok(None);
-            }
-            let fresh = marker::generate_marker_id();
-            write_marker(active, target_dir, &fresh)?;
-            Ok(Some(Some(fresh)))
         }
 
         /// Garantiza que hay una conexión abierta contra `target`,
@@ -483,35 +487,47 @@ mod linux_impl {
                 return Ok(None);
             }
 
-            // Un dispositivo recién dado de alta cambia de nombre —pasa de
-            // `Mtp`/`Adb` (recién detectado) a `Registered`— sin cambiar de
-            // teléfono: es exactamente el mismo del otro lado del cable.
-            // Soltar la conexión para volver a abrirla sería pagar la
-            // re-enumeración y los segundos de `DEVICE_SETTLE` al toque de
-            // registrar, así que primero se comprueba si la conexión que ya
-            // está abierta es la que se busca.
-            let registered = matches!(target, DeviceTarget::Registered { .. });
-            if let (true, DeviceTarget::Registered { hw_id, target_dir, marker_id, .. }, Some((_, mut active))) =
-                (registered, target, self.current.take())
-            {
-                match self.match_device(&mut active, hw_id, target_dir, marker_id.as_deref()) {
-                    Ok(Some(fresh_marker)) => {
-                        self.current = Some((target.clone(), active));
-                        return Ok(fresh_marker);
-                    }
-                    _ => self.release_active(active),
+            // El mismo teléfono cambia de nombre según quién lo pida: pasa
+            // de `Mtp`/`Adb` (recién detectado) a `Registered` al darlo de
+            // alta, y la vista de Dispositivos lo vuelve a nombrar como
+            // recién detectado en cada refresco. Cerrar la conexión para
+            // reabrirla cuesta la re-enumeración del USB y los segundos de
+            // `DEVICE_SETTLE`, así que primero se comprueba si la conexión
+            // abierta ya es la que se busca.
+            //
+            // El `take()` va en su propio `let`, no como parte del
+            // *scrutinee* de un `if let` con patrón compuesto: así se
+            // evaluaba antes, y cuando el patrón no coincidía la conexión
+            // se soltaba igual pero sin pasar por `release_active` — sin
+            // anotar `disturbed_at` —, con lo que la reapertura siguiente
+            // salía de inmediato contra un teléfono que todavía se estaba
+            // re-enumerando ("No such device").
+            if let Some((_, mut active)) = self.current.take() {
+                let reuse = match target {
+                    DeviceTarget::Registered { id, known } => match match_device(&mut active, *id, known) {
+                        Ok(Some(fresh_marker)) => Some(fresh_marker),
+                        _ => None,
+                    },
+                    raw => (self.opened_via.as_ref() == Some(raw)).then_some(None),
+                };
+                if let Some(fresh_marker) = reuse {
+                    self.current = Some((target.clone(), active));
+                    return Ok(fresh_marker);
                 }
+                self.release_active(active);
             }
 
-            self.release();
-
             let (active, fresh_marker) = match target {
-                DeviceTarget::Registered { hw_id, target_dir, marker_id, .. } => {
-                    self.connect_registered(hw_id, target_dir, marker_id.as_deref())?
+                DeviceTarget::Registered { id, known } => self.connect_registered(*id, known)?,
+                DeviceTarget::Mtp { index } => {
+                    let device = self.open_mtp(*index)?;
+                    self.opened_via = Some(target.clone());
+                    (ActiveDevice::Mtp(device), None)
                 }
-                DeviceTarget::Mtp { index } => (ActiveDevice::Mtp(self.open_mtp(*index)?), None),
                 DeviceTarget::Adb { vendor_id, product_id } => {
-                    (ActiveDevice::Adb(self.open_adb(*vendor_id, *product_id)?), None)
+                    let device = self.open_adb(*vendor_id, *product_id)?;
+                    self.opened_via = Some(target.clone());
+                    (ActiveDevice::Adb(device), None)
                 }
             };
 
@@ -551,6 +567,70 @@ mod linux_impl {
                 }
             }
         }
+    }
+
+    /// Reconoce cuál de los registrados `known` es el dispositivo abierto.
+    /// Devuelve su id y, si hubo que escribirle un marcador nuevo, ese
+    /// marcador (para persistirlo en `devices.marker_id`).
+    ///
+    /// 1. **Marcador**: si en la carpeta de algún registrado hay un
+    ///    marcador que pertenece a uno de ellos, es ese — sin importar el
+    ///    transporte (el serial MTP y el ADB del mismo teléfono difieren).
+    /// 2. **Serial**, solo si el teléfono no tiene marcador o tiene uno que
+    ///    no es de nadie (registro borrado, o pisado por un alta
+    ///    duplicada): si el serial del transporte coincide con el `hw_id`
+    ///    de un registrado, es ese, y se le reescribe su marcador para que
+    ///    el paso 1 lo encuentre la próxima vez por cualquier transporte.
+    ///
+    /// Antes solo existía el paso 1 (y el 2 solo para registros sin
+    /// marcador): un marcador ajeno dejaba al registro inalcanzable para
+    /// siempre, con un "no se encontró el dispositivo" que no tenía salida
+    /// desde la interfaz.
+    fn identify_on(
+        active: &mut ActiveDevice,
+        known: &[KnownDevice],
+    ) -> Result<Option<(i64, Option<String>)>, SyncError> {
+        let mut dirs: Vec<&str> = Vec::new();
+        for device in known {
+            if !dirs.contains(&device.target_dir.as_str()) {
+                dirs.push(&device.target_dir);
+            }
+        }
+        for dir in dirs {
+            let Some(found) = read_marker(active, dir) else { continue };
+            if let Some(owner) = known.iter().find(|d| d.marker_id.as_deref() == Some(found.as_str())) {
+                return Ok(Some((owner.id, None)));
+            }
+            log::info!("identificación: marcador huérfano en '{dir}', se intenta por número de serie");
+        }
+
+        let serial = match active {
+            ActiveDevice::Mtp(device) => mtp::serial_number(device).ok(),
+            ActiveDevice::Adb(device) => adb::serial_number(device).ok(),
+        };
+        let Some(owner) = serial.and_then(|serial| known.iter().find(|d| d.hw_id == serial)) else {
+            return Ok(None);
+        };
+        let (marker_id, fresh) = match &owner.marker_id {
+            Some(existing) => (existing.clone(), None),
+            None => {
+                let fresh = marker::generate_marker_id();
+                (fresh.clone(), Some(fresh))
+            }
+        };
+        write_marker(active, &owner.target_dir, &marker_id)?;
+        log::info!("identificación: '{}' reconocido por número de serie, marcador reescrito", owner.hw_id);
+        Ok(Some((owner.id, fresh)))
+    }
+
+    /// `Ok(Some(fresh_marker))` si el dispositivo abierto es el registrado
+    /// `id`, `Ok(None)` si es otro o ninguno.
+    fn match_device(
+        active: &mut ActiveDevice,
+        id: i64,
+        known: &[KnownDevice],
+    ) -> Result<Option<Option<String>>, SyncError> {
+        Ok(identify_on(active, known)?.and_then(|(found, fresh)| (found == id).then_some(fresh)))
     }
 
     fn temp_marker_path() -> std::path::PathBuf {
@@ -593,7 +673,7 @@ mod linux_impl {
     }
 
     fn run<P: ProgressSink>(rx: &mpsc::Receiver<Request>, progress: &P) {
-        let mut session = Session { progress, current: None, disturbed_at: None };
+        let mut session = Session { progress, current: None, opened_via: None, disturbed_at: None };
 
         while let Ok(request) = rx.recv() {
             match request {
@@ -694,12 +774,8 @@ mod linux_impl {
                     let _ = reply.send(result);
                 }
 
-                Request::ReadMarker { target, target_dirs, reply } => {
-                    let result = session
-                        .with(&target, |_, active| {
-                            Ok(target_dirs.iter().find_map(|dir| read_marker(active, dir)))
-                        })
-                        .map(|outcome| outcome.value);
+                Request::Identify { target, known, reply } => {
+                    let result = session.with(&target, |_, active| identify_on(active, &known)).map(|outcome| outcome.value);
                     let _ = reply.send(result);
                 }
 
@@ -769,12 +845,12 @@ mod stub_impl {
             Err(SyncError::NotImplemented("sync::session::sync_batch"))
         }
 
-        pub async fn read_marker(
+        pub async fn identify(
             &self,
             _target: DeviceTarget,
-            _target_dirs: Vec<String>,
-        ) -> Result<Option<String>, SyncError> {
-            Err(SyncError::NotImplemented("sync::session::read_marker"))
+            _known: Vec<super::KnownDevice>,
+        ) -> Result<Option<(i64, Option<String>)>, SyncError> {
+            Err(SyncError::NotImplemented("sync::session::identify"))
         }
 
         pub async fn release(&self) -> Result<(), SyncError> {
@@ -803,12 +879,15 @@ mod tests {
             adb_product_id: None,
         };
         assert_eq!(
-            DeviceTarget::registered(&device),
+            DeviceTarget::registered(7, std::slice::from_ref(&device)),
             DeviceTarget::Registered {
                 id: 7,
-                hw_id: "SERIAL123".into(),
-                target_dir: "Music".into(),
-                marker_id: Some("abc".into()),
+                known: vec![KnownDevice {
+                    id: 7,
+                    hw_id: "SERIAL123".into(),
+                    target_dir: "Music".into(),
+                    marker_id: Some("abc".into()),
+                }],
             }
         );
     }
@@ -913,9 +992,7 @@ mod tests {
             // que acaba de escribir, sin que se le diga el transporte.
             let registrado = DeviceTarget::Registered {
                 id: 1,
-                hw_id,
-                target_dir: CARPETA.to_string(),
-                marker_id: Some(marker_id),
+                known: vec![KnownDevice { id: 1, hw_id, target_dir: CARPETA.to_string(), marker_id: Some(marker_id) }],
             };
 
             let mut tmp = tempfile::NamedTempFile::with_suffix(".flac").unwrap();
@@ -978,15 +1055,70 @@ mod tests {
             // el mismo teléfono como dispositivo ya registrado.
             let registrado = DeviceTarget::Registered {
                 id: 1,
-                hw_id,
-                target_dir: CARPETA.to_string(),
-                marker_id: Some(marker_id),
+                known: vec![KnownDevice { id: 1, hw_id, target_dir: CARPETA.to_string(), marker_id: Some(marker_id) }],
             };
             let listado = session
                 .list_folders(registrado, Vec::new())
                 .await
                 .expect("no se reconoció el dispositivo por su marcador");
             assert!(!listado.value.is_empty());
+        });
+    }
+
+    /// Regresión de "no se encontró el dispositivo" sin salida: el teléfono
+    /// tenía el marcador de un registro ya borrado (pisado por un alta
+    /// duplicada), y el registro que quedaba no lo reconocía nunca porque
+    /// solo comparaba marcadores. Ahora un marcador que no es de nadie cae
+    /// a comparar el número de serie, y el marcador se reescribe.
+    ///
+    /// Requiere un teléfono en modo de transferencia de archivos (MTP), y
+    /// hay que correrlo solo (`--test-threads=1`).
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn a_real_mtp_device_with_an_orphan_marker_is_recognized_by_serial() {
+        const CARPETA: &str = "VitrolaTest/huerfano";
+
+        let runtime = tokio::runtime::Runtime::new().expect("no se pudo crear el runtime");
+        let session = DeviceSession::spawn(SilentProgress);
+
+        runtime.block_on(async {
+            // Alta de un registro que después "se borra": su marcador queda
+            // huérfano en el teléfono.
+            let huerfano = crate::sync::marker::generate_marker_id();
+            let serial = session
+                .adopt(DeviceTarget::Mtp { index: 0 }, CARPETA.to_string(), huerfano)
+                .await
+                .expect("no se pudo escribir el marcador huérfano");
+
+            let vigente = crate::sync::marker::generate_marker_id();
+            let registrado = DeviceTarget::Registered {
+                id: 10,
+                known: vec![KnownDevice {
+                    id: 10,
+                    hw_id: serial,
+                    target_dir: CARPETA.to_string(),
+                    marker_id: Some(vigente.clone()),
+                }],
+            };
+            session
+                .list_folders(registrado.clone(), Vec::new())
+                .await
+                .expect("el registro vigente debería reconocerse por número de serie");
+
+            // El marcador quedó reescrito: un dispositivo recién detectado
+            // se identifica ahora por marcador, sin depender del serial.
+            let known = vec![KnownDevice {
+                id: 10,
+                hw_id: "otro-serial".into(),
+                target_dir: CARPETA.to_string(),
+                marker_id: Some(vigente),
+            }];
+            let found = session
+                .identify(DeviceTarget::Mtp { index: 0 }, known)
+                .await
+                .expect("la identificación falló");
+            assert_eq!(found, Some((10, None)));
         });
     }
 

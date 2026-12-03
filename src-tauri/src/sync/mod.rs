@@ -13,4 +13,4 @@ pub mod mtp;
 pub mod session;
 
 pub use delta::{plan_device_sync, plan_track_sync, SyncAction, SyncPlanEntry};
-pub use session::{DeviceSession, DeviceTarget, RemoteFile, ScanProgress, SyncItem, SyncProgress};
+pub use session::{DeviceSession, DeviceTarget, KnownDevice, RemoteFile, ScanProgress, SyncItem, SyncProgress};
