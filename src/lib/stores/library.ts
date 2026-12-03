@@ -1,6 +1,6 @@
 import { listen } from '@tauri-apps/api/event'
 import { writable } from 'svelte/store'
-import { getTracks, importLibrary } from '../api/importer'
+import { getTracks, importLibrary, rescanLibrary } from '../api/importer'
 import { errorKeyFrom } from '../errorMap'
 import type { AlbumSummary, ArtistSummary, Track } from '../types'
 import { finishBackgroundTask, startBackgroundTask, updateBackgroundTask } from './backgroundTasks'
@@ -26,7 +26,16 @@ interface ScanProgress {
  * visible (y no se puede relanzar por accidente) sin importar a qué vista
  * se navegue mientras el escaneo sigue corriendo en el backend.
  */
-export async function importLibraryInBackground(rootPath: string): Promise<void> {
+export function importLibraryInBackground(rootPath: string): Promise<void> {
+  return runImportInBackground(() => importLibrary(rootPath))
+}
+
+/** "Escanear biblioteca": reescanea las carpetas ya importadas sin pedir ninguna. */
+export function rescanLibraryInBackground(): Promise<void> {
+  return runImportInBackground(rescanLibrary)
+}
+
+async function runImportInBackground(run: () => Promise<number>): Promise<void> {
   libraryImportError.set(null)
   startBackgroundTask({ id: IMPORT_TASK_ID, labelKey: 'library.scanning', progress: null })
 
@@ -43,7 +52,7 @@ export async function importLibraryInBackground(rootPath: string): Promise<void>
   })
 
   try {
-    await importLibrary(rootPath)
+    await run()
     tracks.set(await getTracks())
   } catch (err) {
     libraryImportError.set(errorKeyFrom(err))

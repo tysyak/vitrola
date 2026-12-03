@@ -19,6 +19,8 @@
   import DeviceFolderBrowser from '../lib/components/DeviceFolderBrowser.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import { deviceDashboards, patchDashboard } from '../lib/stores/deviceDashboard'
+  import { backgroundTasks } from '../lib/stores/backgroundTasks'
+  import { rescanLibraryInBackground } from '../lib/stores/library'
   import { adbDevices, devices, mtpDevices, usbDevices } from '../lib/stores/devices'
   import { errorKeyFrom } from '../lib/errorMap'
   import type { AdbDeviceSummary, Device, MtpDeviceSummary, ScanProgress, SyncProgress, SyncSummary } from '../lib/types'
@@ -103,6 +105,12 @@
     }
   }
 
+  $: libraryScanning = $backgroundTasks.some((t) => t.id === 'library-import')
+
+  async function rescanLibrary() {
+    await rescanLibraryInBackground()
+    for (const device of $devices) void loadDashboard(device)
+  }
 
   // Si la pestaña activa era la de un dispositivo que ya no está
   // registrado, vuelve a "General" en vez de quedarse en una pestaña
@@ -345,6 +353,9 @@
         {device.alias}
       </button>
     {/each}
+    <button class="library-scan-button" on:click={rescanLibrary} disabled={libraryScanning}>
+      {libraryScanning ? $_('library.scanning') : $_('library.rescan_button')}
+    </button>
     <button class="refresh-button" on:click={refresh} disabled={refreshing} title={$_('devices.refresh_button')}>
       <Icon name="refresh" size={14} />
     </button>
@@ -657,8 +668,13 @@
     border-bottom-color: var(--accent);
     font-weight: 600;
   }
-  .refresh-button {
+  .library-scan-button {
     margin-left: auto;
+    align-self: center;
+    font-size: 0.85em;
+  }
+  .refresh-button {
+    margin-left: 0.25rem;
     align-self: center;
     border-radius: 999px;
   }

@@ -3,7 +3,7 @@
   import { _ } from 'svelte-i18n'
   import { open } from '@tauri-apps/plugin-dialog'
   import { getTracks } from '../lib/api/importer'
-  import { tracks, importLibraryInBackground, libraryImportError } from '../lib/stores/library'
+  import { tracks, importLibraryInBackground, libraryImportError, rescanLibraryInBackground } from '../lib/stores/library'
   import { backgroundTasks } from '../lib/stores/backgroundTasks'
   import TrackTable from '../lib/components/TrackTable.svelte'
   import SearchInput from '../lib/components/SearchInput.svelte'
@@ -50,9 +50,12 @@
 <section>
   <header>
     <h2>{$_('menu.songs')}</h2>
-    <button on:click={pickAndImport} disabled={scanning}>
-      {scanning ? $_('library.scanning') : $_('library.import_button')}
-    </button>
+    <div class="actions">
+      <button on:click={() => void rescanLibraryInBackground()} disabled={scanning} title={$_('library.rescan_hint')}>
+        {scanning ? $_('library.scanning') : $_('library.rescan_button')}
+      </button>
+      <button on:click={pickAndImport} disabled={scanning}>{$_('library.import_button')}</button>
+    </div>
   </header>
 
   {#if scanning}
@@ -96,6 +99,10 @@
     align-items: center;
     justify-content: space-between;
     margin-bottom: 1rem;
+  }
+  .actions {
+    display: flex;
+    gap: 0.5rem;
   }
   .progress-block {
     margin-bottom: 1rem;

@@ -15,6 +15,8 @@
   },
   "library": {
     "import_button": "Importar biblioteca",
+    "rescan_button": "Escanear biblioteca",
+    "rescan_hint": "Vuelve a revisar las carpetas ya importadas para recoger canciones nuevas o cambiadas",
     "scanning": "Escaneando biblioteca...",
     "empty": "No hay pistas en la biblioteca",
     "tracks_imported": "{count} pistas importadas",

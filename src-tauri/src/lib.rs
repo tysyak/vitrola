@@ -90,6 +90,7 @@ pub fn run() {
       commands::settings_commands::get_theme,
       commands::settings_commands::set_theme,
       commands::importer_commands::import_library,
+      commands::importer_commands::rescan_library,
       commands::importer_commands::get_tracks,
       commands::importer_commands::get_albums,
       commands::importer_commands::get_artists,
