@@ -13,7 +13,7 @@ ARCH_PKG := dist/arch/vitrola-$(VERSION)-$(PKGREL)-x86_64.pkg.tar.zst
 MAKEPKG_ENV := BUILDDIR=$(CURDIR)/src-tauri/target/makepkg PKGDEST=$(CURDIR)/dist/arch
 
 .DEFAULT_GOAL := help
-.PHONY: help deps dev build check lint test verify \
+.PHONY: help deps dev build web check lint test verify \
         install install-container uninstall \
         package-arch package-deb package-rpm package-appimage package-all \
         clean clean-all
@@ -46,7 +46,10 @@ lint: ## Linter de Rust (cargo clippy)
 test: ## Pruebas de Rust (las de hardware real quedan ignoradas)
 	cargo test --manifest-path src-tauri/Cargo.toml
 
-verify: check lint test ## check + lint + test, antes de hacer commit
+web: node_modules ## Compila el frontend con Vite (dist/web): detecta errores que svelte-check deja pasar
+	npm run build
+
+verify: check web lint test ## check + web + lint + test, antes de hacer commit
 
 # --- Instalación (Arch) -------------------------------------------------
 
@@ -82,6 +85,6 @@ clean: ## Borra el caché incremental y paquetes de versiones anteriores
 	npm run clean
 	rm -rf src-tauri/target/makepkg
 
-clean-all: clean ## Lo anterior + cargo clean completo, salida de Vite y node_modules
+clean-all: clean ## Lo anterior + cargo clean completo, salida de Vite (dist/web) y node_modules
 	npm run clean:all
 	rm -rf node_modules

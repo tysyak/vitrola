@@ -25,4 +25,12 @@ export default defineConfig({
     },
   },
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
+
+  // La salida va a `dist/web` y no a `dist`: Vite vacía su carpeta de
+  // salida antes de cada build, y `dist/` también guarda los paquetes de
+  // release (`dist/arch`, `dist/debian`, …). Con `outDir: 'dist'`, un
+  // `make install` (que compila en el checkout del host) los borraba todos.
+  build: {
+    outDir: 'dist/web',
+  },
 })
