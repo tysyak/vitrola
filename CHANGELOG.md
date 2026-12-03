@@ -6,6 +6,53 @@ archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
+## [0.5.0] - 2026-12-03
+
+Un mismo teléfono es un solo dispositivo: Vitrola lo usa por ADB cuando
+lo detecta y por MTP cuando no, sin registrarlo dos veces. Corrige los
+casos en que un dispositivo registrado quedaba con "no se encontró el
+dispositivo" sin forma de recuperarlo.
+
+### Añadido
+
+- Botón **Escanear biblioteca** (en Canciones y en Dispositivos):
+  vuelve a recorrer las carpetas ya importadas y la ruta base de
+  descargas, sin pedir carpeta, para recoger canciones nuevas o
+  cambiadas. Las carpetas importadas se recuerdan en `app_settings`.
+- `Makefile` con las tareas habituales: `make dev`, `make install`
+  (compila en local y lo instala con pacman), `make verify`, los
+  paquetes de release y la limpieza. `make` lista todas.
+
+### Cambiado
+
+- Dispositivos muestra una sola lista de **teléfonos detectados**, con
+  las vías disponibles (ADB/MTP), en vez de una lista MTP y otra ADB en
+  las que el mismo teléfono aparecía dos veces. El registro y el
+  explorador de carpetas usan ADB si está y si no MTP.
+- La pestaña de cada dispositivo muestra por dónde está conectado ahora
+  ("Vía ADB", "Vía MTP" o "Desconectado").
+- Antes de sincronizar o escanear el teléfono, si hay ADB disponible se
+  cambia a ADB aunque la conexión abierta fuera MTP.
+- La salida del build del frontend pasa de `dist/` a `dist/web/`.
+
+### Corregido
+
+- **El mismo teléfono se registraba dos veces** al cambiar de modo USB:
+  reporta un serial por MTP y otro por ADB, y la lista MTP no lo leía,
+  así que nunca se lo reconocía como registrado. El segundo registro
+  además pisaba el marcador de identidad del primero, que quedaba
+  inalcanzable. Ahora se reconoce por ids USB y por marcador, y
+  registrar un teléfono ya registrado devuelve el registro existente.
+- **Un registro cuyo marcador quedó huérfano** (el teléfono traía el de
+  un registro borrado) no se encontraba nunca. Ahora un marcador que no
+  es de nadie cae a comparar el número de serie y se reescribe.
+- Al pasar de usar el teléfono como registrado a como recién detectado
+  (cada refresco de la vista), la sesión MTP se cerraba sin respetar la
+  espera de re-enumeración y la reapertura fallaba con "No such
+  device". Ahora además se reutiliza la conexión abierta.
+- El build del frontend vaciaba `dist/`, donde también viven los
+  paquetes de release.
+
 ## [0.4.0] - 2026-09-24
 
 La sincronización con Android de 0.3.0 no funcionaba contra hardware
