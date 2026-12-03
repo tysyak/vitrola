@@ -449,10 +449,10 @@
     {@const dash = $deviceDashboards[device.id]}
     {@const pending = dash?.plan?.filter((entry) => entry.action === 'NeedsSync') ?? []}
     {@const orphans = dash?.orphans ?? []}
+    {@const via = connectionOf(device, phones)}
     <div class="device-card">
       <div class="card-header">
         <strong>{device.alias}</strong>
-        {@const via = connectionOf(device, phones)}
         <span class="badge" class:off={!via}>
           {via ? $_('devices.connected_via', { values: { transport: via.toUpperCase() } }) : $_('devices.disconnected')}
         </span>
