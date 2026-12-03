@@ -5,6 +5,7 @@
   import {
     adoptExistingFiles,
     getCachedDeviceScan,
+    identifyDetectedDevice,
     listAdbDevices,
     listMtpDevices,
     listSyncTargets,
@@ -61,21 +62,47 @@
   type DeviceTab = 'general' | number
   let activeTab: DeviceTab = 'general'
 
-  // Un dispositivo ya registrado (mismo número de serie real, `hw_id`) no
-  // debería seguir ofreciéndose para registrar de nuevo.
-  $: unregisteredMtpDevices = $mtpDevices.filter(
-    (mtp) => !$devices.some((registered) => registered.hw_id === mtp.hw_id),
-  )
+  // Un dispositivo ya registrado no debería seguir ofreciéndose para
+  // registrar de nuevo. El serial no sirve para reconocerlo: el mismo
+  // teléfono reporta uno por MTP y otro distinto por ADB, y la lista MTP ni
+  // siquiera lo lee (no abre sesión). Se compara primero por ids USB
+  // (`Device.adb_vendor_id`/`adb_product_id`, iguales para los dos
+  // transportes) y, si no alcanza, `identifyDetected` lee el marcador de
+  // identidad del teléfono.
+  function isKnownUsb(vendorId: number, productId: number, registered: Device[]): boolean {
+    return registered.some((d) => d.adb_vendor_id === vendorId && d.adb_product_id === productId)
+  }
 
-  // ADB no expone un serial al enumerar (a diferencia de MTP) — se descarta
-  // por vendor_id/product_id, guardados en el registro al momento de
-  // registrar (`Device.adb_vendor_id`/`adb_product_id`).
-  $: unregisteredAdbDevices = $adbDevices.filter(
-    (adb) =>
-      !$devices.some(
-        (registered) => registered.adb_vendor_id === adb.vendor_id && registered.adb_product_id === adb.product_id,
+  $: unregisteredMtpDevices = $mtpDevices.filter((mtp) => !isKnownUsb(mtp.vendor_id, mtp.product_id, $devices))
+  $: unregisteredAdbDevices = $adbDevices.filter((adb) => !isKnownUsb(adb.vendor_id, adb.product_id, $devices))
+
+  /** Pregunta al backend si alguno de los detectados que no se reconocieron
+   * por ids USB es un dispositivo ya registrado (por su marcador). El
+   * backend le anota los ids USB al registro encontrado, así que con
+   * reemplazarlo en el store el filtro de arriba ya lo descarta. */
+  async function identifyDetected() {
+    if ($devices.length === 0) return
+    const lookups = [
+      ...unregisteredAdbDevices.map(
+        (d) => () => identifyDetectedDevice('adb', { vendorId: d.vendor_id, productId: d.product_id }),
       ),
-  )
+      ...unregisteredMtpDevices.map(
+        (d) => () =>
+          identifyDetectedDevice('mtp', { index: d.index, vendorId: d.vendor_id, productId: d.product_id }),
+      ),
+    ]
+    // En serie: todas pasan por la misma sesión de dispositivo del backend.
+    for (const lookup of lookups) {
+      try {
+        const known = await lookup()
+        if (known) devices.update((list) => list.map((d) => (d.id === known.id ? known : d)))
+      } catch {
+        // No poder leer el marcador no es un error para el usuario: el
+        // dispositivo simplemente se sigue ofreciendo para registrar.
+      }
+    }
+  }
+
 
   // Si la pestaña activa era la de un dispositivo que ya no está
   // registrado, vuelve a "General" en vez de quedarse en una pestaña
@@ -118,6 +145,7 @@
     if (failed && failed.status === 'rejected') {
       showError(failed.reason)
     }
+    await identifyDetected()
     refreshing = false
   }
 
@@ -165,11 +193,18 @@
   async function confirmRegister() {
     if (!aliasInput.trim() || !targetDirInput.trim()) return
     errorKey = null
+    let registered: Device
     try {
       if (registeringIndex !== null) {
-        await registerSyncDevice('mtp', { index: registeringIndex }, aliasInput.trim(), targetDirInput.trim())
+        const mtp = $mtpDevices.find((d) => d.index === registeringIndex)
+        registered = await registerSyncDevice(
+          'mtp',
+          { index: registeringIndex, vendorId: mtp?.vendor_id, productId: mtp?.product_id },
+          aliasInput.trim(),
+          targetDirInput.trim(),
+        )
       } else if (registeringAdb) {
-        await registerSyncDevice(
+        registered = await registerSyncDevice(
           'adb',
           { vendorId: registeringAdb.vendor_id, productId: registeringAdb.product_id },
           aliasInput.trim(),
@@ -180,6 +215,9 @@
       }
       cancelRegister()
       await refresh()
+      // Si el teléfono ya estaba registrado, el backend devuelve ese mismo
+      // registro en vez de duplicarlo: se lleva al usuario a su pestaña.
+      activeTab = registered.id
     } catch (err) {
       showError(err)
     }

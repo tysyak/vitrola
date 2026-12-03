@@ -26,6 +26,19 @@ export const registerSyncDevice = (
     alias,
     targetDir,
   })
+/** Si el teléfono recién detectado ya lleva el marcador de un dispositivo
+ * registrado, devuelve ese registro (el mismo teléfono reporta seriales
+ * distintos por MTP y por ADB, así que el serial no sirve para esto). */
+export const identifyDetectedDevice = (
+  transport: 'mtp' | 'adb',
+  ids: { index?: number; vendorId?: number; productId?: number },
+) =>
+  invoke<Device | null>('identify_detected_device', {
+    transport,
+    index: ids.index ?? null,
+    vendorId: ids.vendorId ?? null,
+    productId: ids.productId ?? null,
+  })
 export const unregisterSyncDevice = (deviceId: number) => invoke<void>('unregister_sync_device', { deviceId })
 
 /** Perfil de conversión (module 3): calidad solo descendente, nunca ascendente. */

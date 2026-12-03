@@ -49,6 +49,11 @@ mod linux_impl {
         /// ya tienen un `Device.hw_id` igual a este (evita mostrar de
         /// nuevo un teléfono que ya se registró).
         pub hw_id: Option<String>,
+        /// Ids USB del descriptor — los mismos que ve ADB para el mismo
+        /// teléfono, así que sirven para reconocer un dispositivo ya
+        /// registrado sin abrir una sesión (ver `Device.adb_vendor_id`).
+        pub vendor_id: u16,
+        pub product_id: u16,
     }
 
     /// `libmtp` enumera por su cuenta — es una detección aparte de la
@@ -77,7 +82,13 @@ mod linux_impl {
                 // No hace falta: la identidad de un dispositivo registrado
                 // se resuelve por el marcador de `sync::marker`, que es
                 // justamente independiente del transporte.
-                MtpDeviceSummary { index, friendly_name, hw_id: None }
+                MtpDeviceSummary {
+                    index,
+                    friendly_name,
+                    hw_id: None,
+                    vendor_id: entry.vendor_id,
+                    product_id: entry.product_id,
+                }
             })
             .collect())
     }

@@ -38,6 +38,8 @@ pub struct MtpDeviceSummary {
     pub index: usize,
     pub friendly_name: String,
     pub hw_id: Option<String>,
+    pub vendor_id: u16,
+    pub product_id: u16,
 }
 
 #[cfg(target_os = "linux")]
@@ -46,7 +48,13 @@ pub async fn list_mtp_devices() -> Result<Vec<MtpDeviceSummary>, AppError> {
     tauri::async_runtime::spawn_blocking(|| {
         Ok(crate::sync::mtp::list_devices()?
             .into_iter()
-            .map(|d| MtpDeviceSummary { index: d.index, friendly_name: d.friendly_name, hw_id: d.hw_id })
+            .map(|d| MtpDeviceSummary {
+                index: d.index,
+                friendly_name: d.friendly_name,
+                hw_id: d.hw_id,
+                vendor_id: d.vendor_id,
+                product_id: d.product_id,
+            })
             .collect())
     })
     .await
@@ -106,15 +114,89 @@ fn unregistered_target(
     }
 }
 
-/// Crea (o actualiza, si ya existía por `hw_id`) el registro de
-/// sincronización, sea por MTP (`index` de `list_mtp_devices`) o por ADB
-/// (`vendor_id`/`product_id` de `list_adb_devices`) — el puente que
-/// faltaba entre "detectado" y "dispositivo con el que se puede
-/// sincronizar". Genera el marcador de identidad (module 2, "arbitraje de
-/// transporte") y lo escribe en `target_dir` con el mismo transporte
-/// elegido acá — a partir de ahí `sync_device` encuentra el dispositivo
-/// sea cual sea el transporte disponible en cada sync, sin depender de a
-/// través de cuál se registró.
+/// Busca, entre los dispositivos ya registrados, aquel cuyo marcador de
+/// identidad está en el teléfono `target` (recién detectado, todavía
+/// nombrado por su transporte). Es la única comparación confiable: el
+/// mismo teléfono reporta un serial por MTP y otro distinto por ADB
+/// (medido en el Armor 28 Ultra: `CBD9C2B2…` contra `5011AF10…`), así que
+/// comparar `hw_id` lo hacía pasar por un dispositivo nuevo cada vez que
+/// cambiaba el modo USB — y registrarlo otra vez sobrescribía el marcador
+/// del registro original, dejándolo inalcanzable.
+///
+/// Si lo encuentra, le anota los ids USB con los que se lo vio, para que
+/// la próxima vez el frontend lo reconozca sin tener que abrir el
+/// dispositivo.
+async fn find_registered_by_marker(
+    state: &State<'_, AppState>,
+    target: DeviceTarget,
+    usb_ids: Option<(u16, u16)>,
+) -> Result<Option<Device>, AppError> {
+    let registered = queries::list_devices(&state.db())?;
+    let mut target_dirs: Vec<String> = Vec::new();
+    for device in registered.iter().filter(|d| d.marker_id.is_some()) {
+        if !target_dirs.contains(&device.target_dir) {
+            target_dirs.push(device.target_dir.clone());
+        }
+    }
+    if target_dirs.is_empty() {
+        return Ok(None);
+    }
+
+    let Some(found) = state.device.read_marker(target, target_dirs).await? else {
+        return Ok(None);
+    };
+    let Some(device) = registered.into_iter().find(|d| d.marker_id.as_deref() == Some(found.as_str())) else {
+        return Ok(None);
+    };
+
+    let device = match usb_ids {
+        Some((vendor_id, product_id))
+            if device.adb_vendor_id != Some(i32::from(vendor_id))
+                || device.adb_product_id != Some(i32::from(product_id)) =>
+        {
+            let updated = Device {
+                adb_vendor_id: Some(i32::from(vendor_id)),
+                adb_product_id: Some(i32::from(product_id)),
+                ..device
+            };
+            queries::upsert_device(&state.db(), &updated)?;
+            updated
+        }
+        _ => device,
+    };
+    Ok(Some(device))
+}
+
+/// Si el dispositivo recién detectado (`transport` + ids) es en realidad
+/// uno ya registrado, lo devuelve — lo usa la vista de Dispositivos para
+/// no ofrecer registrar dos veces el mismo teléfono.
+#[tauri::command]
+pub async fn identify_detected_device(
+    state: State<'_, AppState>,
+    transport: String,
+    index: Option<usize>,
+    vendor_id: Option<u16>,
+    product_id: Option<u16>,
+) -> Result<Option<Device>, AppError> {
+    let target = unregistered_target(&transport, index, vendor_id, product_id)?;
+    find_registered_by_marker(&state, target, vendor_id.zip(product_id)).await
+}
+
+/// Crea el registro de sincronización, sea por MTP (`index` de
+/// `list_mtp_devices`) o por ADB (`vendor_id`/`product_id` de
+/// `list_adb_devices`) — el puente que faltaba entre "detectado" y
+/// "dispositivo con el que se puede sincronizar". Genera el marcador de
+/// identidad (module 2, "arbitraje de transporte") y lo escribe en
+/// `target_dir` con el mismo transporte elegido acá — a partir de ahí
+/// `sync_device` encuentra el dispositivo sea cual sea el transporte
+/// disponible en cada sync, sin depender de a través de cuál se registró.
+///
+/// `vendor_id`/`product_id` se guardan también al registrar por MTP: son
+/// los ids USB del teléfono, iguales para los dos transportes.
+///
+/// Antes de escribir nada comprueba si el teléfono ya lleva el marcador
+/// de un dispositivo registrado: en ese caso devuelve ese registro tal
+/// cual, en vez de crear un duplicado y pisarle el marcador al original.
 #[tauri::command]
 pub async fn register_sync_device(
     state: State<'_, AppState>,
@@ -126,6 +208,12 @@ pub async fn register_sync_device(
     target_dir: String,
 ) -> Result<Device, AppError> {
     let target = unregistered_target(&transport, index, vendor_id, product_id)?;
+
+    if let Some(existing) = find_registered_by_marker(&state, target.clone(), vendor_id.zip(product_id)).await? {
+        log::info!("registro: el teléfono ya estaba registrado como '{}', no se duplica", existing.alias);
+        return Ok(existing);
+    }
+
     let marker_id = marker::generate_marker_id();
     let hw_id = state.device.adopt(target, target_dir.clone(), marker_id.clone()).await?;
 

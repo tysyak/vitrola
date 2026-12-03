@@ -200,6 +200,10 @@ mod linux_impl {
         /// del transporte — el paso de alta de un dispositivo nuevo.
         Adopt { target: DeviceTarget, target_dir: String, marker_id: String, reply: Reply<String> },
         SyncBatch { target: DeviceTarget, items: Vec<SyncItem>, reply: Reply<Outcome<SyncOutcome>> },
+        /// Lee el marcador de identidad en cada una de `target_dirs` y
+        /// devuelve el primero que encuentre — para reconocer un
+        /// dispositivo recién detectado como uno ya registrado.
+        ReadMarker { target: DeviceTarget, target_dirs: Vec<String>, reply: Reply<Option<String>> },
         /// Suelta la conexión abierta (si hay). Lo usa "desregistrar" para
         /// no dejar tomada la interfaz de un dispositivo que ya no
         /// interesa.
@@ -271,6 +275,16 @@ mod linux_impl {
             items: Vec<SyncItem>,
         ) -> Result<Outcome<SyncOutcome>, SyncError> {
             self.call(|reply| Request::SyncBatch { target, items, reply }).await
+        }
+
+        /// Primer marcador de identidad encontrado en alguna de
+        /// `target_dirs` del dispositivo `target`, o `None` si no tiene.
+        pub async fn read_marker(
+            &self,
+            target: DeviceTarget,
+            target_dirs: Vec<String>,
+        ) -> Result<Option<String>, SyncError> {
+            self.call(|reply| Request::ReadMarker { target, target_dirs, reply }).await
         }
 
         pub async fn release(&self) -> Result<(), SyncError> {
@@ -680,6 +694,15 @@ mod linux_impl {
                     let _ = reply.send(result);
                 }
 
+                Request::ReadMarker { target, target_dirs, reply } => {
+                    let result = session
+                        .with(&target, |_, active| {
+                            Ok(target_dirs.iter().find_map(|dir| read_marker(active, dir)))
+                        })
+                        .map(|outcome| outcome.value);
+                    let _ = reply.send(result);
+                }
+
                 Request::Release { reply } => {
                     session.release();
                     let _ = reply.send(Ok(()));
@@ -744,6 +767,14 @@ mod stub_impl {
             _items: Vec<SyncItem>,
         ) -> Result<Outcome<SyncOutcome>, SyncError> {
             Err(SyncError::NotImplemented("sync::session::sync_batch"))
+        }
+
+        pub async fn read_marker(
+            &self,
+            _target: DeviceTarget,
+            _target_dirs: Vec<String>,
+        ) -> Result<Option<String>, SyncError> {
+            Err(SyncError::NotImplemented("sync::session::read_marker"))
         }
 
         pub async fn release(&self) -> Result<(), SyncError> {

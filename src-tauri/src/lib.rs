@@ -106,6 +106,7 @@ pub fn run() {
       commands::sync_commands::sync_device,
       commands::sync_commands::list_mtp_devices,
       commands::sync_commands::register_sync_device,
+      commands::sync_commands::identify_detected_device,
       commands::sync_commands::list_mtp_folders,
       commands::sync_commands::create_mtp_folder,
       commands::sync_commands::list_adb_devices,

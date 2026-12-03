@@ -90,6 +90,8 @@ export interface MtpDeviceSummary {
   index: number
   friendly_name: string
   hw_id: string | null
+  vendor_id: number
+  product_id: number
 }
 
 /** Dispositivo visto por `adb_client` — vendor_id/product_id en vez de índice. */
